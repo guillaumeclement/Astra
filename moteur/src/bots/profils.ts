@@ -1,0 +1,315 @@
+/**
+ * Profils de bots : des styles de jeu paramétrés, pas du code spécifique.
+ * Ajouter un profil = ajouter une entrée ici.
+ */
+import { Rng } from '../aleatoire.ts';
+import { IDS_DEFENSES, IDS_VAISSEAUX, SORTS_ALEATOIRES, VAISSEAUX, type IdDefense, type IdVaisseau } from '../contenu.ts';
+
+export type IdProfil = 'mineur' | 'raideur' | 'tortue' | 'fleeter' | 'corrupteur';
+
+export interface Profil {
+  nom: string;
+  /** Proportion de ce profil dans l'univers (somme = 1). */
+  part: number;
+  /** Part du surplus investie à chaque réveil en vaisseaux / en défenses. */
+  partMilitaire: number;
+  partDefense: number;
+  /**
+   * Composition type (poids en part du budget). Chaque bot en tire sa propre
+   * variante (voir `compositionDuBot`).
+   */
+  flotte: Partial<Record<IdVaisseau, number>>;
+  defense: Partial<Record<IdDefense, number>>;
+  /** Troupes et unités magiques gardées sur les planètes. */
+  garnison: Partial<Record<IdVaisseau, number>>;
+  /** Part du surplus qui revient à la garnison. */
+  partGarnison: number;
+  /**
+   * Défense magique : lanceurs de sorts (envoûteurs, exorcistes, kamikazes,
+   * techno-prêtres) achetés comme des défenses, avec `partMagie` du surplus,
+   * hors du plafond de la garnison. Ils agissent avant le premier round (le
+   * martyre, en tombant) : ils restent en position quand le reste de la
+   * garnison se met à l'abri (voir `mettreALAbri` dans ia.ts).
+   */
+  magie: Partial<Record<IdVaisseau, number>>;
+  partMagie: number;
+  /**
+   * Hackers de dissuasion : part de la richesse en crédits de chaque planète.
+   * La défense contre les pirates déjà subis et l'attaque viennent en plus
+   * (voir `acheterHackers` dans ia.ts).
+   */
+  partHackers: number;
+  /** Probabilité, à chaque réveil, de chercher des cibles. */
+  agressivite: number;
+  /** Portée des raids, en systèmes. */
+  rayon: number;
+  /** Rapport de force exigé avant d'attaquer une cible défendue. */
+  marge: number;
+  /** N'espionne que les joueurs ayant au plus ce multiple de ses propres points. */
+  cibleMax: number;
+  /** Multiplicateur des objectifs de recherche militaire. */
+  rechercheMilitaire: number;
+  /** Intérêt pour l'extracteur d'hydrogène (carburant des grosses flottes). */
+  poidsHydrogene: number;
+  /** Niveau de chantier visé en début de partie ; ensuite, cible / 20 par niveau de mine (voir ia.ts). */
+  chantierCible: number;
+  /** Envie de coloniser (0 à 1). */
+  colonisation: number;
+  /**
+   * Corruption intensive (profil corrupteur). Sans elle, seuls les profils
+   * offensifs lancent des réseaux, depuis leur planète de raid et à partir de
+   * la mine 12, autant que leur niveau d'Espionnage.
+   */
+  corruption?: Corruption;
+}
+
+export interface Corruption {
+  /** Mine de métal à partir de laquelle le bot achète des espions et lance des réseaux. */
+  des: number;
+  /** Part des crédits produits par une planète que peut prendre la solde de ses agents (0,25 sinon). */
+  partSolde: number;
+  /** Réseaux lancés au plus par réveil. */
+  parReveil: number;
+  /** Probabilité, à chaque réveil, d'envoyer des sondes (l'agressivité sinon). */
+  sondage: number;
+  /** Sondes de plus par cible : il faut voir les bâtiments pour choisir un réseau. */
+  sondesEnPlus: number;
+  /** Sondes gardées sur la planète principale (6 sinon). */
+  sondesGardees: number;
+  /** Probabilité, à chaque réveil, de passer à la bourse (0,15 sinon) : vendre le butin paie les pots-de-vin. */
+  commerce: number;
+  /** Intérêt du comptoir : les pots-de-vin se paient en crédits. */
+  poidsComptoir: number;
+}
+
+export const PROFILS: Record<IdProfil, Profil> = {
+  mineur: {
+    nom: 'Mineur',
+    part: 0.34,
+    partMilitaire: 0.08,
+    partDefense: 0.07,
+    flotte: { navette: 3, cargo: 3 },
+    defense: { tourelle: 3, laser: 2, canonLourd: 1 },
+    garnison: { infanterie: 3, specialiste: 1, maitreMagicien: 1, mageDefensif: 0.5 },
+    partGarnison: 0.05,
+    magie: { kamikaze: 2, envouteur: 1, technoPretre: 1, exorciste: 1 },
+    partMagie: 0.07,
+    partHackers: 0.05,
+    agressivite: 0.05,
+    rayon: 3,
+    marge: 4,
+    cibleMax: 0.8,
+    rechercheMilitaire: 0.4,
+    poidsHydrogene: 1,
+    // Ses défenses passent par le chantier : il le monte assez pour ne pas les rationner.
+    chantierCible: 6,
+    colonisation: 1,
+  },
+  raideur: {
+    nom: 'Raideur',
+    part: 0.2125,
+    partMilitaire: 0.45,
+    partDefense: 0.03,
+    flotte: { navette: 2, cargo: 3, chasseur: 2, fregate: 1, intercepteur: 1, recycleur: 0.3 },
+    defense: { tourelle: 1 },
+    // Ses mages partent en raid : les envoûteurs volent des vaisseaux, les kamikazes ouvrent les défenses,
+    // les mages offensifs et les invocateurs combattent avec la flotte, les exorcistes bloquent la défense
+    // magique des mineurs et des tortues.
+    garnison: { infanterie: 2, char: 1, maitreMagicien: 1, envouteur: 1, kamikaze: 1, exorciste: 1, technoPretre: 0.5, mageOffensif: 0.5, invocateur: 0.5 },
+    partGarnison: 0.04,
+    magie: {},
+    partMagie: 0,
+    partHackers: 0.05,
+    agressivite: 0.8,
+    rayon: 20,
+    marge: 2,
+    cibleMax: 2,
+    rechercheMilitaire: 1,
+    poidsHydrogene: 1.2,
+    chantierCible: 6,
+    colonisation: 0.6,
+  },
+  tortue: {
+    nom: 'Tortue',
+    part: 0.17,
+    partMilitaire: 0.03,
+    partDefense: 0.35,
+    flotte: { cargo: 1 },
+    defense: { tourelle: 2, laser: 3, canonLourd: 2, plasma: 1 },
+    garnison: { infanterie: 2, specialiste: 1, char: 2, charNucleaire: 1, maitreMagicien: 2, mageDefensif: 1, invocateur: 1 },
+    partGarnison: 0.15,
+    magie: { kamikaze: 2, envouteur: 1, technoPretre: 1.5, exorciste: 1 },
+    partMagie: 0.15,
+    partHackers: 0.1,
+    agressivite: 0.02,
+    rayon: 2,
+    marge: 6,
+    cibleMax: 0.5,
+    rechercheMilitaire: 0.8,
+    poidsHydrogene: 0.8,
+    // Le chantier est son atelier principal (défenses, batterie à plasma au niveau 8).
+    chantierCible: 8,
+    colonisation: 0.4,
+  },
+  fleeter: {
+    nom: 'Fleeter',
+    part: 0.1275,
+    partMilitaire: 0.6,
+    partDefense: 0.02,
+    flotte: {
+      croiseur: 3,
+      cuirasse: 2,
+      lancier: 1,
+      intercepteur: 1,
+      pilonneur: 0.5,
+      leviathan: 1,
+      fregate: 1,
+      navette: 1,
+      cargo: 2,
+      recycleur: 0.5,
+    },
+    defense: {},
+    // Mages offensifs contre les léviathans et les maîtres adverses, mages défensifs pour sa flotte.
+    garnison: { maitreMagicien: 1, envouteur: 1, exorciste: 1, infanterie: 1, mageOffensif: 0.5, mageDefensif: 0.5 },
+    partGarnison: 0.05,
+    magie: {},
+    partMagie: 0,
+    partHackers: 0.05,
+    agressivite: 0.4,
+    rayon: 25,
+    marge: 2,
+    cibleMax: 4,
+    rechercheMilitaire: 1.3,
+    poidsHydrogene: 1.4,
+    chantierCible: 8,
+    colonisation: 0.7,
+  },
+  // Économie de mineur, sans raids : il vit des réseaux de corruption qu'il installe partout où il le peut.
+  corrupteur: {
+    nom: 'Corrupteur',
+    part: 0.15,
+    partMilitaire: 0.05,
+    partDefense: 0.12,
+    flotte: { navette: 2, cargo: 2 },
+    defense: { tourelle: 2, laser: 2, canonLourd: 1 },
+    garnison: { infanterie: 2, specialiste: 1, maitreMagicien: 1, exorciste: 1, kamikaze: 0.5 },
+    partGarnison: 0.06,
+    magie: {},
+    partMagie: 0,
+    partHackers: 0.08,
+    agressivite: 0.1,
+    rayon: 15,
+    marge: 6,
+    // Les riches produisent le plus : il les vise même plus gros que lui (la protection des débutants reste).
+    cibleMax: 3,
+    rechercheMilitaire: 0.5,
+    poidsHydrogene: 0.9,
+    chantierCible: 6,
+    colonisation: 0.9,
+    corruption: { des: 8, partSolde: 0.6, parReveil: 3, sondage: 0.7, sondesEnPlus: 4, sondesGardees: 30, commerce: 0.5, poidsComptoir: 1.5 },
+  },
+};
+
+export const IDS_PROFILS = Object.keys(PROFILS) as IdProfil[];
+
+/**
+ * Ressources rares (mana, uranium) dont le profil a besoin. Elles servent
+ * désormais à tous : le mana par les recherches mystiques, l'uranium par les
+ * recherches militaires avancées, la Fission contrôlée et les munitions. Le
+ * profil reste en paramètre pour pouvoir, plus tard, distinguer les styles.
+ */
+export function ressourcesRaresUtiles(_profil: Profil): Set<'mana' | 'uranium'> {
+  return new Set(['mana', 'uranium']);
+}
+
+export function tirerProfil(rng: Rng): IdProfil {
+  let x = rng.reel();
+  for (const id of IDS_PROFILS) {
+    x -= PROFILS[id].part;
+    if (x < 0) return id;
+  }
+  return IDS_PROFILS[IDS_PROFILS.length - 1];
+}
+
+// ── Compositions personnelles ───────────────────────────────────────────────
+
+/**
+ * Chaque bot a sa propre composition, tirée de celle de son profil :
+ * - chaque poids est multiplié par un facteur entre 1/`ecart` et `ecart` ;
+ * - une unité du profil est délaissée avec la probabilité `abandon` (jamais les
+ *   transporteurs : raids et regroupement en dépendent) ;
+ * - une unité de la même famille, absente du profil, est adoptée avec la
+ *   probabilité `ajout`, avec un poids de `poidsAjout` × le poids moyen.
+ */
+export const VARIETE = {
+  ecart: 2,
+  abandon: 0.15,
+  ajout: 0.2,
+  poidsAjout: [0.2, 0.8],
+} as const;
+
+export interface Composition {
+  flotte: Partial<Record<IdVaisseau, number>>;
+  defense: Partial<Record<IdDefense, number>>;
+  garnison: Partial<Record<IdVaisseau, number>>;
+  magie: Partial<Record<IdVaisseau, number>>;
+}
+
+/** Lanceurs de sorts (envoûteur, exorciste, kamikaze, techno-prêtre) : ils agissent avant les rounds, ou en tombant. */
+export function lanceurDeSorts(id: IdVaisseau): boolean {
+  const sort = VAISSEAUX[id].sort;
+  return sort !== undefined && SORTS_ALEATOIRES.has(sort);
+}
+
+/**
+ * Unités que chaque composition peut adopter. Sondes et colonisateurs sont achetés à part. Un profil qui a
+ * une défense magique y garde ses lanceurs de sorts : sa garnison n'en adopte pas.
+ */
+const FAMILLES = {
+  flotte: IDS_VAISSEAUX.filter((id) => !VAISSEAUX[id].terrestre && id !== 'sonde' && id !== 'colonisateur'),
+  defense: IDS_DEFENSES,
+  garnison: IDS_VAISSEAUX.filter((id) => VAISSEAUX[id].terrestre),
+  garnisonSansLanceurs: IDS_VAISSEAUX.filter((id) => VAISSEAUX[id].terrestre && !lanceurDeSorts(id)),
+  magie: IDS_VAISSEAUX.filter(lanceurDeSorts),
+};
+const INDISPENSABLES: ReadonlySet<string> = new Set<IdVaisseau>(['navette', 'cargo']);
+
+/**
+ * Composition d'un bot. Le tirage ne dépend que de la graine de l'univers, du
+ * numéro du joueur et des réglages : rien n'est sauvegardé, la composition est
+ * la même d'un chargement à l'autre, et un changement de réglage s'applique
+ * aussitôt à tous les bots.
+ */
+export function compositionDuBot(profil: Profil, graine: number, joueur: number): Composition {
+  const rng = new Rng(Math.imul(graine | 0, 0x2c1b3c6d) ^ Math.imul(joueur + 1, 0x9e3779b1) ^ 0x51ed);
+  const avecMagie = Object.keys(profil.magie).length > 0;
+  return {
+    flotte: varier(profil.flotte, FAMILLES.flotte, rng),
+    defense: varier(profil.defense, FAMILLES.defense, rng),
+    garnison: varier(profil.garnison, avecMagie ? FAMILLES.garnisonSansLanceurs : FAMILLES.garnison, rng),
+    // Tirée en dernier : les autres familles des profils sans magie restent celles d'avant.
+    magie: avecMagie ? varier(profil.magie, FAMILLES.magie, rng) : {},
+  };
+}
+
+function varier<K extends string>(base: Partial<Record<K, number>>, famille: readonly K[], rng: Rng): Partial<Record<K, number>> {
+  const poids = Object.values<number | undefined>(base).filter((p): p is number => p !== undefined);
+  const moyen = poids.length > 0 ? poids.reduce((a, b) => a + b, 0) / poids.length : 1;
+  const lnEcart = Math.log(VARIETE.ecart);
+  const out: Partial<Record<K, number>> = {};
+  for (const id of famille) {
+    const p = base[id];
+    if (p !== undefined) {
+      if (!INDISPENSABLES.has(id) && rng.chance(VARIETE.abandon)) continue;
+      out[id] = p * Math.exp(rng.entre(-lnEcart, lnEcart));
+    } else if (rng.chance(VARIETE.ajout)) {
+      out[id] = moyen * rng.entre(VARIETE.poidsAjout[0], VARIETE.poidsAjout[1]);
+    }
+  }
+  // Tout délaissé : le bot garde au moins l'unité préférée de son profil.
+  if (Object.keys(out).length === 0 && poids.length > 0) {
+    const [id, p] = (Object.entries(base) as [K, number][]).reduce((a, b) => (b[1] > a[1] ? b : a));
+    out[id] = p;
+  }
+  return out;
+}

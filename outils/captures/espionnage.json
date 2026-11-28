@@ -1,0 +1,7 @@
+[
+  { "ecran": { "largeur": 1440, "hauteur": 900, "mobile": false }, "aller": "http://localhost:8090/", "attente": 9000, "capture": "e0-apercu.png" },
+  { "js": "[...document.querySelectorAll('.nav-bouton')].find(b => b.textContent.includes('Espionnage')).click()", "attente": 300, "capture": "e1-espionnage.png" },
+  { "js": "document.querySelector('.panneau-corps').scrollTop = 700", "attente": 300, "capture": "e2-reseaux.png" },
+  { "js": "document.querySelector('.panneau-corps').scrollTop = 99999", "attente": 300, "capture": "e3-bas.png" },
+  { "ecran": { "largeur": 390, "hauteur": 844, "mobile": true }, "js": "document.querySelector('.panneau-corps').scrollTop = 900", "attente": 800, "capture": "e4-mobile.png" }
+]

@@ -1,0 +1,6 @@
+[
+  { "ecran": { "largeur": 1440, "hauteur": 900, "mobile": false }, "aller": "http://localhost:8090/", "attente": 9000, "capture": "r0-apercu-mere.png" },
+  { "js": "const s = document.querySelector('.choix-planete select'); s.value = s.options[s.options.length - 1].value; s.dispatchEvent(new Event('change', { bubbles: true }))", "attente": 800, "capture": "r1-apercu-colonie.png" },
+  { "js": "document.querySelector('.apercu-identite .lien-coord').click()", "attente": 1500, "capture": "r2-systeme.png" },
+  { "ecran": { "largeur": 390, "hauteur": 844, "mobile": true }, "attente": 800, "capture": "r3-systeme-mobile.png" }
+]

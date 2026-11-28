@@ -1,0 +1,7 @@
+[
+  { "ecran": { "largeur": 1440, "hauteur": 900, "mobile": false }, "aller": "http://localhost:8090/", "attente": 9000 },
+  { "js": "[...document.querySelectorAll('.nav-bouton')].find(b => b.textContent.includes('Chantier')).click()", "attente": 300 },
+  { "js": "[...document.querySelectorAll('.onglets button')].find(b => b.textContent.includes('Tour')).click()", "attente": 300, "capture": "d1-arcanes.png" },
+  { "js": "document.querySelector('.panneau-corps').scrollTop = 600", "attente": 300, "capture": "d2-arcanes-cartes.png" },
+  { "ecran": { "largeur": 390, "hauteur": 844, "mobile": true }, "attente": 800, "capture": "d3-arcanes-mobile.png" }
+]

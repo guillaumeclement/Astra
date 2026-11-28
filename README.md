@@ -1,9 +1,6 @@
-# Ogame
+# Astral
 
-Ce dossier contient deux choses indépendantes :
-
-- **[compteCelestia/](compteCelestia/)** : les données et analyses de mon compte sur le vrai jeu ;
-- **le jeu Astra** (titre provisoire) : un jeu de stratégie spatiale solo, dans un univers peuplé de 1000 bots.
+**Astra** (titre provisoire) est un jeu de stratégie spatiale solo, dans un univers peuplé de 2 000 bots.
 
 ## Jouer
 
@@ -22,20 +19,23 @@ Dans PowerShell, Windows bloque par défaut les scripts comme `npm`. Il suffit a
 
 - **Fermeture :** Ctrl+C dans le terminal arrête le serveur et sauvegarde la partie.
 - **Absences :** l'univers continue de vivre quand le serveur est éteint. Au redémarrage, le temps écoulé est rattrapé en quelques secondes, et les bots ont joué pendant ce temps.
+- **Avance rapide :** le bouton ⏩ en haut à droite fait vivre d'un coup à l'univers le nombre d'heures choisi (une semaine au plus), comme si la partie avait commencé plus tôt. Les nuits des bots restent calées sur l'heure réelle. Le pourcentage remplace le bouton pendant le calcul, et les ordres sont refusés jusqu'à la fin. Avec 2 000 bots à ×8, comptez de quelques secondes par jour de jeu en tout début de partie à environ une minute par jour quelques jours plus tard.
+- **Simulateur de combat :** bouton « Simuler » d'un rapport d'espionnage, ou « Simulateur » dans Flottes. Il préremplit la cible depuis le rapport et vos technologies, refait le calcul à chaque modification avec les règles d'une vraie attaque, et le bouton « Envoyer cette flotte » ouvre l'envoi avec la flotte choisie.
 - **Sauvegarde :** la partie est enregistrée toutes les minutes dans `serveur/donnees/partie.json`.
 
 ### Options de lancement
 
 ```sh
-npm run dev -- --nouvelle --vitesse 4 --bots 1000 --etalement 7
+npm run dev -- --nouvelle --vitesse 4 --bots 2000
 ```
 
 | Option | Effet | Défaut |
 |---|---|---|
 | `--nouvelle` | Crée un nouvel univers ; l'ancien est archivé, jamais écrasé | |
 | `--vitesse` | Vitesse de l'économie et des flottes | 4 |
-| `--bots` | Nombre de bots | 1000 |
-| `--etalement` | Les bots arrivent pendant N jours (0 = tous dès le départ) | 7 |
+| `--bots` | Nombre de bots en jeu, maintenu constant : chaque abandon est remplacé | 2000 |
+| `--galaxies` | Taille de l'univers | une pour 250 bots |
+| `--etalement` | Les bots arrivent pendant N jours (0 = tous dès le départ) | 0 |
 | `--port` | Port du serveur | 8080 |
 | `--sauvegarde` | Fichier de partie à utiliser (pour avoir plusieurs univers) | `serveur/donnees/partie.json` |
 
@@ -48,11 +48,12 @@ npm run dev -- --nouvelle --vitesse 4 --bots 1000 --etalement 7
 | [moteur/](moteur/) | Simulation : règles, économie, combats, IA des bots, sauvegarde. Voir son [README](moteur/README.md). |
 | [serveur/](serveur/) | Fait vivre le monde à l'heure réelle, sauvegarde, expose l'API et prévient l'interface en temps réel. |
 | [client/](client/) | Interface (React + PixiJS) : galaxie animée, planètes, flottes, messages. Utilisable sur PC et sur mobile. |
+| [outils/](outils/) | Scripts d'analyse et d'équilibrage : bilans de sauvegardes, combats à valeur égale, captures d'écran. Voir son [README](outils/README.md). |
 
 ```sh
 npm test             # tests du moteur
-npm run verifier     # vérification des types des trois paquets
-npm run simuler -- --bots 1000 --jours 30    # simulation sans interface (équilibrage)
+npm run verifier     # vérification des types (moteur, serveur, interface, outils)
+npm run simuler -- --bots 400 --jours 90    # simulation sans interface (équilibrage, vitesse ×8)
 ```
 
 ## Sécurité

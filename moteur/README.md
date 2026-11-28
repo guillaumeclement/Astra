@@ -1,0 +1,517 @@
+# Moteur
+
+Moteur de simulation d'un jeu de stratégie spatiale solo : le joueur évolue dans un univers peuplé de bots qui jouent selon les mêmes règles que lui.
+
+TypeScript exécuté directement par Node (≥ 23.6), sans étape de compilation et sans dépendance à l'exécution.
+
+```sh
+npm install          # TypeScript, pour la vérification des types uniquement
+npm test             # tests (node:test)
+npm run verifier     # vérification des types
+npm run simuler -- --bots 1000 --jours 30 --graine 1 --sauver partie.json   # vitesse ×8 par défaut (--vitesse pour changer)
+npm run simuler -- --charger partie.json --rattraper     # rattrape le temps réel écoulé depuis
+npm run simuler -- --charger partie.json --jours 10      # continue 10 jours de plus
+```
+
+Options de `simuler` :
+- `--bots`, `--jours`, `--graine`, `--vitesse`, `--galaxies`, `--systemes` : réglages de l'univers simulé ;
+- `--pas` : fréquence d'affichage, en jours ;
+- `--joueur` : ajoute un joueur humain passif ;
+- `--sauver`, `--charger`, `--rattraper` : sauvegarde, rechargement et rattrapage du temps réel.
+
+Pour chaque profil, la simulation affiche :
+- les points (moyenne et médiane), le niveau de mine et la flotte ;
+- les raids, le butin pillé et subi, et les pertes ;
+- les crédits piratés et subis, et les hackers.
+
+Pour tout l'univers, elle donne aussi :
+- l'activité : bâtiments, recherches, flottes, espionnages, combats, colonisations ;
+- pillage, piratage, recyclage et corruption ;
+- les abandons et les inactifs ;
+- les combats avec troupes, les troupes engagées, les unités emportées par les techno-prêtres et les colonies fondées sur un gisement ;
+- les flottes des bots : rassemblements, renforts, rappels, ripostes, sondages après une frappe, recyclages derrière une attaque et chasses aux flottes ;
+- les raids des bots : deuxièmes vagues, raids avec une part de la flotte, fermes sondées, raids remis faute d'hydrogène, bâtiments mis en file avant une absence (et démarrés pendant), flottes mises à l'abri après un espionnage.
+
+## Principes
+
+- **Pas de tick.** Tout ce qui doit arriver est un événement daté dans une file triée ([fileEvenements.ts](src/fileEvenements.ts)). La simulation saute d'un événement au suivant ([simulation.ts](src/simulation.ts)).
+- **Calcul paresseux.** Une planète garde un stock daté et un débit. Le temps écoulé n'est rattrapé qu'au moment où l'on a besoin d'elle ([economie.ts](src/economie.ts)). Le chantier fonctionne de la même manière, sans aucun événement.
+- **Sauvegarde et rattrapage au chargement.** Le monde continue de vivre quand le joueur est absent. `serialiser(monde, origineMs)` produit un JSON d'environ 43 Mo pour 2 000 bots après 90 jours à ×8 (7,7 Mo compressé), et 57 Mo après un an (10 Mo compressé, écrit en 0,9 s). `reprendrePartie(texte)` le recharge, puis rattrape le temps réel écoulé par tranches en signalant sa progression ([sauvegarde.ts](src/sauvegarde.ts)). Une partie sauvegardée puis rechargée est identique au bit près à une partie jamais interrompue, et le rattrapage par tranches à une simulation continue (vérifié par des tests).
+- **Une seule API pour tous.** Le joueur et les bots modifient le monde uniquement via [commandes.ts](src/commandes.ts), qui vérifie toutes les règles. Les bots ne trichent pas.
+- **Déterminisme.** Tout l'aléatoire passe par un générateur à graine ([aleatoire.ts](src/aleatoire.ts)). Même graine, même univers : les parties sont rejouables et les bugs reproductibles.
+- **Combat agrégé par type d'unité** ([combat.ts](src/combat.ts)). Son coût ne dépend pas du nombre de vaisseaux. Le tir rapide y est calculé en moyenne : un tireur tire 1 / Σ (p_i / r_i) fois par round, où p_i est la part des cibles de type i et r_i son tir rapide contre elles. Les boucliers n'absorbent que pour les unités réellement touchées (au plus une par tir) : une nuée de petits boucliers ne peut pas tout encaisser.
+
+## Contenu
+
+Le jeu reprend les fondations du genre, avec ses propres noms et chiffres ([contenu.ts](src/contenu.ts)) :
+- **13 vaisseaux** organisés en rôles. Fourrage et ligne : chasseur, frégate, croiseur, cuirassé. Spécialistes : l'intercepteur contre les légers, le lancier contre les gros, le pilonneur contre les défenses. Vaisseau amiral : le léviathan. S'y ajoutent les vaisseaux civils. Le **tir rapide** organise les contres.
+- **20 bâtiments**, en deux familles (l'interface les présente dans deux onglets) :
+  - production : trois mines, la ferme hydroponique, le comptoir commercial, le puits de mana, la mine d'uranium, la centrale solaire, la centrale à fusion (qui brûle de l'hydrogène) et le réacteur à fission (qui brûle de l'uranium) ;
+  - support : l'usine robotisée, la fabrique moléculaire (qui divise les durées), le chantier, la caserne, la tour des arcanes, le centre d'espionnage, le silo à missiles, le générateur de bouclier (anti-nucléaire), le dôme de bouclier et le laboratoire.
+- **Centrale à fusion** (revue le 26 novembre 2026) : un bâtiment qui consomme une ressource doit être plus efficace que celui qui n'en consomme pas. Elle coûte 1,5 fois plus à chaque niveau, comme le solaire (1,8 avant). Un niveau produit 40 × niveau × 1,1^niveau d'énergie (+2 % par niveau d'Énergie), contre 30 pour le solaire, et brûle 4 × niveau × 1,1^niveau d'hydrogène par heure (26 et 11 avant). Avant, son énergie coûtait plus cher que celle du solaire, et chaque unité brûlait 0,4 H/h en plus. Elle devient rentable quand le solaire dépasse le niveau 15 environ. Le réacteur à fission est passé au même facteur 1,5 le 27 novembre (A/B sans effet notable sur l'économie : son intérêt ne s'érode plus aux niveaux élevés). A/B à ×8 (400 bots, deux graines) : +13 à +33 % de points au jour 180, surtout chez les mineurs, tortues et fleeters (raideurs inchangés), et la fusion des bots passe du niveau 14 au niveau 23 en médiane.
+- **Ni stockage plafonné ni cases** : les ressources s'accumulent sans limite, et une planète accueille autant de niveaux de bâtiments qu'on veut.
+- **File de construction** ([commandes.ts](src/commandes.ts)) : jusqu'à 10 bâtiments par planète, celui en cours compris.
+  - Chaque bâtiment est payé au moment où il démarre, avec les ressources produites pendant les constructions précédentes. Les prérequis tiennent compte des niveaux déjà en file.
+  - On peut mettre en file sans avoir les ressources, même quand rien n'est en construction. S'il en manque, la tête de file attend. Une nouvelle tentative est programmée quand la production devrait suffire, une heure au plus tard (événement `repriseFile`). Une livraison de flotte ou une commande du joueur relance aussi la file.
+  - Annuler la construction en cours la rembourse entièrement et lance la suivante. Retirer un élément de la file ne coûte rien, puisqu'il n'a pas encore été payé. Un élément dont les prérequis ont disparu (après une annulation) est retiré à son tour.
+  - Une recherche en cours s'annule aussi (`annulerRecherche`) : tout son coût revient au laboratoire qui l'a payée, et ses crédits au trésor.
+  - Les bots ne s'en servent que pour regrouper leurs ressources (voir plus bas).
+- **7 ressources** :
+  - métal, cristal et hydrogène ;
+  - nourriture, pour les troupes et la magie ;
+  - crédits, la monnaie de la bourse : ils financent aussi les recherches (environ un quart de leur coût), les vaisseaux (à la place d'une partie du cristal), les troupes et les hackers. Ils forment un **trésor** commun à toutes les planètes du joueur (depuis le 27 novembre 2026, sauvegarde v24) ;
+  - mana et uranium, qu'on ne trouve que sur les planètes à **gisement**. L'uranium est surtout près de l'étoile, le mana aux confins, et les planètes mères n'en ont pas.
+- **Trésor** (`tresor` dans [economie.ts](src/economie.ts)) : chaque planète produit ses crédits dans son stock, comme le reste, mais ce n'est qu'un en-cours. Il est versé au trésor du joueur (`Joueur.credits`) à chaque lecture, après mise à jour de ses planètes. Toute dépense passe par `disponible` et `payer` : les crédits sur le trésor, le reste sur la planète. Les crédits ne se transportent plus, et la file d'une planète attend le trésor, que toutes les planètes alimentent (`debitTresor`). Les achats en bourse, les pots-de-vin et les soldes se paient aussi sur le trésor, et les ventes y sont versées. La migration v24 y a versé les crédits des planètes et des cargaisons en vol. Les règles n'ont pas changé : le piratage prend toujours 75 %, mais du trésor.
+- **Rendement d'un emplacement** (`facteurEmplacement` dans [economie.ts](src/economie.ts)) : la température joue sur l'hydrogène (×0,5 près de l'étoile à ×1,9 aux confins) et sur la nourriture (meilleure vers 20 °C), les gisements sur le mana et l'uranium. Métal, cristal et crédits rendent partout autant. La température d'une position est fixée par la graine de l'univers, comme ses gisements (`temperatureEn`) : la galaxie montre le rendement d'une position libre avant qu'on la colonise, et l'aperçu celui de chaque planète.
+- **Troupes au sol** (caserne) : infanterie, spécialiste, ingénieur de siège, char et char nucléaire. Elles défendent leur planète. Pour attaquer, elles embarquent dans les soutes, où elles prennent la place du butin. Leurs coûts sont calibrés par des combats à valeur égale contre les vaisseaux : elles sont à peu près aussi rentables que les défenses. Le croiseur et l'intercepteur ont un tir rapide contre l'infanterie.
+- **Maître magicien** (tour des arcanes) : forte attaque (320), gros bouclier pour une unité au sol (200), coque fragile (250). Il coûte cher en mana (1 500). Il combat comme une troupe et forme les lanceurs de sorts. La tour demande une caserne de niveau 2 et Énergie 3, sans laboratoire sur place : une colonie à mana peut former ses propres mages.
+- **Mages en raid** (`embarquerMages` dans [ia.ts](src/bots/ia.ts)) : contre une cible défendue, les bots emmènent leurs mages dans les soutes :
+  - d'abord des exorcistes, si la cible a des envoûteurs ou des kamikazes : juste assez pour tous les bloquer, Maîtrise des arcanes comprise (chacun en bloque 1 + 0,1 × niveau). Ils passent avant le butin, car sans eux les envoûteurs adverses volent la flotte : des transporteurs de plus les emportent si la planète en a, sinon ils prennent la place du butin (27 novembre 2026 ; avant, ils passaient après les kamikazes, dans la place que le butin laissait, et ne partaient presque jamais) ;
+  - puis, dans la place que le butin laisse : des kamikazes, au plus un par unité adverse ; des envoûteurs, s'il y a des vaisseaux à voler ; des techno-prêtres, au plus un par cible que les kamikazes laissent ; des mages défensifs (voir « Sorts de combat »).
+
+  Les mages offensifs et les invocateurs partent avec les troupes. Les maîtres restent à la maison. Les raideurs ont des mages dans leur garnison, exorcistes compris depuis le 27 novembre 2026 (contre la défense magique des mineurs et des tortues ; avant, ils n'en avaient que par le tirage de leur composition, environ 85 par bot au jour 180).
+- **Troupes en raid** (`embarquerTroupes` dans [ia.ts](src/bots/ia.ts)) : contre une cible défendue, les bots emmènent aussi des troupes, qui comptent dans la force de l'assaut.
+  - Au plus la moitié de chaque type part ; le reste garde la planète. Les maîtres magiciens ne partent jamais.
+  - Les plus utiles contre la cible embarquent d'abord : dégâts par round, tir rapide compris, rapportés à la place en soute. Contre des tourelles, ce sont les ingénieurs de siège.
+  - Si la flotte suffit seule, les troupes ne partent que contre des défenses ou des troupes, et seulement dans la soute que le butin laisse libre.
+  - Sinon, elles partent pour atteindre la marge exigée, quitte à prendre la place du butin. Des cargos supplémentaires les emportent si la planète en a.
+- **Lanceurs de sorts**, actifs avant le premier round ([combat.ts](src/combat.ts)) :
+  - les exorcistes bloquent d'abord les mages kamikazes adverses (qui ne se sacrifient pas), puis les envoûteurs ;
+  - les envoûteurs volent pour de bon des unités mobiles adverses ;
+  - les mages kamikazes détruisent des unités au hasard, en proportion des effectifs. Ils se sacrifient par vagues, juste assez pour qu'il ne reste plus de cible (Maîtrise des arcanes comptée en moyenne) : ceux qui restent sans cible survivent (27 novembre 2026 ; avant, tous se sacrifiaient).
+
+  Les unités magiques (maîtres compris) et le léviathan ne sont jamais visés.
+- **Techno-prêtre** (tour des arcanes, niveau 2 ; formé par les maîtres comme les lanceurs de sorts) : le corps d'un fantassin (attaque 12, bouclier 2, coque 60, place en soute 5), et les mêmes contres (tout tir rapide contre l'infanterie vaut aussi contre lui). Il coûte 360 nourriture, 240 crédits et 200 mana.
+  - **Martyre** : à la fin de chaque round, chaque techno-prêtre tué emporte une unité adverse tirée au hasard, défenses comprises. Les unités magiques et le léviathan n'en sont jamais victimes. La Maîtrise des arcanes joue comme pour les autres sorts.
+  - Calibrage : face aux vaisseaux, à valeur égale, il vaut à peu près l'infanterie (mieux contre croiseurs et cuirassés). Contre des défenses, il faut engager ×1,19 (tourelles) à ×1,92 (plasma) leur valeur.
+  - Les tortues et les mineurs en ont dans leur défense magique (voir « Défense magique » plus bas), les raideurs un peu dans leur garnison.
+- **Sorts de combat** (27 novembre 2026 ; [combat.ts](src/combat.ts)) : trois unités magiques de la tour des arcanes, formées par les maîtres comme les lanceurs de sorts, agissent à chaque round. Les exorcistes ne les arrêtent pas, et aucun tirage n'intervient : un combat qui n'a que ces sorts reste déterministe, et le simulateur n'en fait qu'une simulation.
+  - **Mage offensif** (tour 3, Maîtrise des arcanes 3 ; 400 nourriture, 800 crédits, 800 mana) : chaque round, une déflagration de 150 dégâts, répartie comme des tirs sur toutes les unités adverses, léviathan, maîtres et mages compris. Elle ignore les boucliers des unités, et ni le tir rapide ni le ricochet n'y jouent. Seuls les dômes du défenseur et l'égide adverse l'arrêtent. La Maîtrise des arcanes y tient le rôle de l'Armement (+10 % par niveau), avec l'Entraînement mystique ; les munitions n'y font rien. Bouclier 30, coque 300.
+  - **Mage défensif** (tour 2, Maîtrise des arcanes 2 ; 300 nourriture, 500 crédits, 500 mana) : chaque round, son égide de 250 points de bouclier est partagée entre toutes les unités de son camp, lui compris. Bonus par unité = 250 × mages défensifs vivants / unités vivantes, recalculé à chaque round : jamais plus de 250 par unité, même avec une armée de mages. L'égide s'ajoute au bouclier contre les tirs (ricochet compris) et seule elle arrête la déflagration. +10 % par niveau de Maîtrise des arcanes. Bouclier 40, coque 300.
+  - **Invocateur** (tour 4, Maîtrise des arcanes 4 ; 150 nourriture, 250 crédits, 150 mana) : attaque 10, multipliée par 1 + log₁₀(invocateurs vivants du camp) à chaque round : ×2 à 10, ×3 à 100, ×4 à 1 000, ×6 à 100 000. Ce bonus grandit de 10 % par niveau de Maîtrise des arcanes (au niveau 10 : ×3 à 10, ×7 à 1 000). Le corps d'un fantassin (bouclier 4, coque 85), avec les mêmes contres : tout tir rapide contre l'infanterie vaut aussi contre lui. Son attaque de base suit l'Armement et l'Entraînement mystique comme celle de l'infanterie. Aucun contre magique : les exorcistes n'y font rien.
+  - Calibrage (`node outils/mages.ts`, combats à valeur égale sans recherche). Le seuil, multiple de sa valeur qu'un camp doit engager pour tout détruire en 6 rounds, dépasse 1 même à forces égales. D'où le rapport de force r = √(seuil adverse / seuil propre), qui vaut 1 à rentabilité égale :
+    - mage offensif : r = 1,0 à 1,13 contre chasseurs, frégates, croiseurs et flottes de raideur ou de fleeter ; 1,24 contre les lanciers, 1,46 contre les maîtres magiciens, 1,06 contre les léviathans ; 0,83 contre les cuirassés et 0,73 contre l'infanterie. Contre les défenses, il faut ×1,04 (plasma) à ×1,95 (lasers) leur valeur. À 110 de dégâts et 150 de coque, il fondait (r = 0,5 à 0,9) : le combat agrégé ne perd aucun dégât en surplus, et un tir de léviathan en abattait mille ;
+    - mage défensif : 10 à 30 % de la valeur d'une flotte en mages la rendent 3 à 18 % plus forte (r = 1,03 à 1,18), surtout les essaims (chasseurs, infanterie). L'avantage retombe au-delà, et les flottes de cuirassés n'y gagnent rien (r = 0,73 à 1,02). Contre les mages offensifs, 30 % de mages défensifs dans une flotte de croiseurs donnent r = 1,09. Contre les défenses, il ne fait pas mieux que du fourrage ordinaire mêlé à la flotte. Ce fourrage enfreint d'ailleurs déjà la règle des défenses : avec 5 % de leur valeur en chasseurs ou en infanterie, des pilonneurs percent les tourelles à ×0,74 à ×0,84 ;
+    - invocateur, contre une flotte de raideur : r = 0,8 à 100 invocateurs, 1,0 à 1 000, 1,1 à 10 000, 1,2 à 100 000 (chasseurs : 1,0 → 1,45 ; croiseurs, qui ont un tir rapide contre lui : 0,6 → 0,95). Contre les défenses, il faut toujours plus que leur valeur : ×1,14 (plasma) à ×1,48 (lasers) à 100 000.
+  - Les bots les achètent pour leur garnison : défensifs chez les mineurs (0,5), les tortues (1) et les fleeters (0,5) ; offensifs chez les raideurs et les fleeters (0,5) ; invocateurs chez les raideurs (0,5) et les tortues (1). Les autres profils peuvent en adopter, comme toute unité de la même famille. Les mages offensifs et les invocateurs embarquent en raid comme des troupes, et comptent dans la force de l'assaut. Les mages défensifs partent avec les autres mages, sans prendre la place du butin : la moitié de ceux de la planète au plus, jusqu'à un quart de la valeur de l'envoi.
+  - A/B sur 180 jours à ×8 avec 400 bots (graines 1 et 2), contre le même moteur sans ces mages dans les compositions des bots. Au jour 180 :
+    - effectifs : 27 000 à 38 000 mages offensifs, 78 000 à 82 000 mages défensifs et 154 000 à 183 000 invocateurs ;
+    - activité : les combats avec magie augmentent de 39 à 57 %. Les mages offensifs infligent 0,76 à 1,37 G de dégâts, et l'égide en arrête 0,47 à 0,56 G, pour 3,2 à 3,8 T de pillage ;
+    - points : la moyenne de tous les profils bouge de −2 et +1 %. Les écarts par profil changent de sens d'une graine à l'autre (raideurs +4 et +24 %, tortues −14 et +5 %, mineurs −5 et +6 %, corrupteurs +12 et −14 %). Seuls les fleeters baissent sur les deux graines (−8 et −14 %), mais un premier essai sans la Maîtrise des arcanes sur l'invocation leur donnait +15 et −15 % ;
+    - le pillage varie de −16 et +32 %, et le calcul prend 6 à 12 % de temps en moins.
+- **Formation par les maîtres** ([economie.ts](src/economie.ts), `formerJusqua`) : les lanceurs de sorts ont leur propre file, la file des arcanes. Elle avance au rythme des maîtres magiciens **en position** sur la planète (pas à l'abri, pas en vol) :
+  - un maître seul forme au rythme d'un atelier de niveau 0 ; N maîtres vont N fois plus vite (`MAGIE.formationParMaitre`) ;
+  - sans maître, la tour forme seule, 4 fois moins vite qu'avec un maître (`MAGIE.formationSansMaitre` = 0,25). Un maître mis à l'abri ralentit la file sans rien faire perdre ;
+  - un maître qui sort de la tour se met au travail à sa sortie exacte, même si personne ne regarde la planète.
+
+  Le calcul reste paresseux : le nombre de maîtres ne change qu'à des moments où la planète est mise à jour (combat, départ ou retour de flotte, abri), sauf à la sortie d'un nouveau maître, que `mettreAJour` traite étape par étape.
+- **Recherches mystiques**, payées surtout en mana ([contenu.ts](src/contenu.ts), `MAGIE`) :
+  - Maîtrise des arcanes : +10 % d'effets par niveau pour chaque sort ;
+  - Divination : +1 de détail par niveau dans les rapports d'espionnage, et la composition des flottes hostiles en approche à partir du niveau 3 ;
+  - Entraînement mystique : +10 % d'attaque et de coque par niveau pour les unités au sol.
+
+  Les **Sceaux de protection** (5 % par niveau des sorts adverses repoussés, au plus 50 %) ont été retirés le 27 novembre 2026 (sauvegarde v25, qui rembourse les niveaux acquis et la recherche en cours). Ils annulaient la Maîtrise des arcanes (niveau 10 contre niveau 10 : ×2 × 0,5 = ×1), plafonnaient au niveau 10, ne se voyaient pas, et ne touchaient pas les sorts de combat. Contre la magie, il reste les exorcistes : les profils défensifs des bots ont désormais une défense magique.
+- **Uranium** ([contenu.ts](src/contenu.ts), `URANIUM`) :
+  - réacteur à fission (Fission contrôlée 5) : beaucoup d'énergie contre de l'uranium brûlé en continu ; quand le stock est vide, il ne tourne plus qu'au rythme de l'uranium extrait sur place, et la planète bascule à cet instant précis sur un second débit ([economie.ts](src/economie.ts), `stockApres`) ;
+  - munitions à l'uranium, dès Armement 6 : +20 % d'attaque pour un combat, contre 1 uranium par tranche de 100 points d'attaque. L'attaquant les charge au départ (option), et elles lui sont rendues s'il ne combat pas. Le défenseur puise automatiquement dans son stock, avec un bonus réduit s'il n'en a pas assez ;
+  - Fission contrôlée : +3 % de production par niveau ;
+  - de l'uranium dans le coût du canon lourd, de la batterie à plasma, de la fabrique moléculaire, et des recherches Armement, Boucliers et Blindage à partir du niveau 6.
+- **Abri (hangar, bunker)** : sur chaque planète, vaisseaux et troupes sont soit en position, soit à l'abri ([commandes.ts](src/commandes.ts), `abriter`).
+  - En position, ils défendent, et peuvent être détruits, envoûtés ou frappés.
+  - À l'abri, ils sont intouchables mais ne défendent pas, et les ressources restent pillables.
+  - Les flottes partent indifféremment des deux.
+  - Un réglage par planète envoie à l'abri les unités qui arrivent.
+  - La capacité n'est pas limitée pour l'instant. Les bots mettent leurs vaisseaux et leur garnison à l'abri avant de dormir : c'est ce qui remplace le fleetsave.
+- **Missiles** (recherche Ogives nucléaires, silo à missiles) : trois types (léger, moyen, lourd), avec chacun des dégâts et une pénétration.
+  - Une frappe ne déclenche pas de combat. Le bouclier anti-nucléaire de la cible arrête les missiles un par un, des plus légers aux plus lourds, chacun lui coûtant sa pénétration.
+  - Les missiles qui passent frappent en une salve les défenses et les unités en position. Rien ne riposte, et rien n'est remis en état.
+  - Le bouclier vaut 100 × √(générateurs). Il se recharge de 10 % par heure (× vitesse), et chaque générateur consomme de l'énergie en continu.
+  - Le missile de contre-batterie ne frappe ni défenses ni unités. Chaque missile qui passe le bouclier détruit 3 emplacements de missiles dans le silo visé, les plus lourds d'abord.
+  - Les missiles se fabriquent dans une file propre au silo, 10 fois plus lentement qu'une unité de même coût. La portée est de 40 systèmes par niveau d'Ogives nucléaires.
+  - Les rapports d'espionnage (détail 3 ou plus) montrent les missiles en stock et le bouclier anti-nucléaire.
+  - Un bot qui frappe envoie aussitôt des sondes, réglées pour arriver juste après l'impact, et pille si la voie est ouverte (voir « Ses flottes », dans les bots).
+- **Crédits et hackers** : les crédits ne se pillent pas, ils se piratent ([flottes.ts](src/flottes.ts)).
+  - Les hackers sont formés au centre d'espionnage. Ils ne quittent jamais leur planète et ne combattent pas, mais travaillent en réseau : ceux de toutes les planètes d'un joueur comptent ensemble (`hackersDe`).
+  - À chaque attaque, même perdue, on compare tous les hackers de l'attaquant à tous ceux du défenseur. S'ils sont plus nombreux, 75 % du trésor du défenseur sont virés sur celui de l'attaquant. Sinon, rien : c'est tout ou rien.
+  - Les rapports d'espionnage (détail ≥ 3) et de combat montrent tous les hackers du défenseur, et le trésor à la place des crédits de la planète.
+- **Espions et contre-espions** ([espions.ts](src/espions.ts), `ESPIONS`) : deux agents distincts du centre d'espionnage. Ils ne combattent pas.
+  - Le **contre-espion** (1 500 crédits et 300 nourriture ; centre niveau 1, Espionnage 2) ne quitte jamais sa planète. Toutes les 6 h ÷ vitesse, une rafle prend à chaque réseau infiltré la part 50 % × C / (C + S) de ses espions. C compte les contre-espions, S les espions infiltrés, chacun pondéré par +10 % par niveau d'Espionnage. La victime apprend qui les a envoyés.
+  - L'**espion** (5 000 crédits et 500 nourriture ; centre niveau 2, Espionnage 3) voyage seul, sans créneau de flotte. Envoyé en **réseau** sur une planète adverse, chacun détourne 0,1 % de sa production (+10 % par niveau d'Espionnage), crédits exceptés. Le plafond est de 10 % par planète, tous réseaux confondus. Le butin remonte à chaque rafle sur la planète d'où le réseau est parti, contre des **pots-de-vin** : 50 % de sa valeur, payés par le trésor. Faute de crédits, il ne remonte qu'en proportion. Chez lui, il ne protège pas.
+  - Les deux prix sont séparés pour que la défense coûte moins que l'attaque qu'elle arrête. Un espion à 1 000 crédits s'amortissait en 5 à 13 h de jeu, contre 130 à 540 h pour une mine. Mais avec une unité unique, renchérir l'attaque renchérissait aussi la défense : les victimes gardaient 25 % de contre-espions en moins.
+  - **Solde** : 5 crédits/h × vitesse par espion ou contre-espion, chez lui comme en mission. Elle est payée par le trésor ; s'il n'y suffit pas, la même part impayée de chaque planète et de ses réseaux déserte.
+  - Le nombre de réseaux n'est pas limité (jusqu'au 25 novembre 2026 : le niveau d'Espionnage), mais il n'y en a qu'un par planète visée, et la protection des débutants s'applique. Il peut rappeler un réseau, qui fait demi-tour s'il est encore en route.
+  - La victime voit la fuite (−X % de production), mais pas qui en est l'auteur.
+  - Le calcul reste paresseux : le détournement est compté à chaque changement (arrivée, départ, capture, désertion) et à chaque rafle, au débit de production du moment.
+  - Sur 90 jours à ×8 avec 400 bots : 7,8 G détournés, contre 338 G pillés. Les pots-de-vin (3,9 G) et les soldes (2,1 G) retirent 6 G de crédits. Les réseaux visent surtout les inactifs (336 des 608 planètes qui fuient).
+- **Dômes de bouclier** (`DOME`) : chaque niveau est un dôme de plus, au même prix. À chaque round de combat, les dômes arrêtent les tirs ennemis avant les unités et les défenses.
+  - Capacité par round : 2 500 × √(dômes), +10 % par niveau de Boucliers, réduite si l'énergie manque.
+  - Ils sont indestructibles, et chaque dôme consomme 80 d'énergie.
+  - La racine en fait une protection contre les petits raids, pas contre une grosse flotte. Les rapports d'espionnage (détail 3 ou plus) et les rapports de combat les montrent.
+- **Ingénierie des soutes** : +10 % de capacité de soute par niveau, pour le pillage, les transports, le recyclage et les troupes embarquées.
+- **Durées** : les bâtiments se construisent 3 fois plus vite qu'à l'origine (`REGLES.diviseurBatiment` = 9 000).
+- **Colonies** : une colonie est fondée avec 5 000 métal et 5 000 cristal (`REGLES.stockColonie`), en plus de la cargaison du convoi.
+- **Protection des débutants** ([classement.ts](src/classement.ts), `protegeDe`) : on ne peut ni espionner, ni attaquer, ni frapper un joueur qui a moins de 20 % de nos points, tant qu'il a moins de 500 × vitesse de l'économie points. Les inactifs signalés ne sont pas protégés. L'interface marque ces joueurs « Débutant ».
+- **Simulateur de combat** ([simulateur.ts](src/simulateur.ts), `simulerCombat`) : rejoue une attaque sans toucher au monde, avec les mêmes règles que `attaquer` : technologies, munitions (celles du défenseur selon son uranium), dômes, magie, débris, butin limité par la soute des survivants, piratage. Sans unité magique, le combat est déterministe et une simulation suffit ; avec, il fait la moyenne de plusieurs tirages. Les défenses sont données à la fin du combat, sans leur remise en état (70 % des détruites), qui faisait croire à un combat perdu ; les vrais rapports de combat font de même, avec en dessous une ligne « Défense réparée » (`reparees`). Le simulateur garde aussi le déroulé des 50 premières simulations : `combattre` reçoit alors un tableau `deroule` qu'il remplit des effectifs après chaque étape (flotte initiale, envoûtements, kamikazes, chaque round, techno-prêtres tombés, flotte finale). Un test vérifie qu'il retrouve exactement une vraie attaque (survivants, débris, butin).
+- **Classements** ([classement.ts](src/classement.ts)) : trois classements, flottes en vol comprises.
+  - Points : 1 point pour 1 000 ressources investies en bâtiments, recherches et unités.
+  - Militaire : la même mesure, réduite aux vaisseaux de combat, troupes, unités magiques, défenses et missiles. Les sondes, navettes, cargos, recycleurs et colonisateurs ne comptent pas, ni les agents.
+  - Économie : production horaire de toutes les planètes, chaque ressource pondérée par sa valeur (`VALEUR` : cristal ×1,5, hydrogène ×3, mana ×8, uranium ×6).
+  - La protection des débutants et le rang affiché en haut de l'interface suivent les points.
+  - Chaque ligne montre les coordonnées de la planète mère du joueur (sa première planète, qui ne change jamais) ; un clic ouvre son système.
+- **Défenses rentables** : à valeur égale, toute flotte doit engager plus que la valeur des défenses pour les percer, troupes comprises. Il faut entre ×1,06 (pilonneurs, le meilleur briseur de défenses) et ×2,8 (essaims légers contre lasers). Les tirs rapides du pilonneur et du croiseur contre les défenses ont été réglés pour respecter cette règle (`node outils/rentabilite.ts`).
+  - Troupes : l'ingénieur de siège, l'équivalent au sol du pilonneur, demande ×1,10 à ×1,21 ; il coûte 15 % de plus, et son tir rapide contre les tourelles est passé de 6 à 5. Avant, il rasait les tourelles à ×0,87.
+  - La batterie à plasma a un tir rapide contre l'infanterie (×3) et les spécialistes (×2). Avant, ils la perçaient à ×0,76 et ×0,98. Le plus juste est désormais le char nucléaire, à ×1,02.
+- **Bourse galactique** ([bourse.ts](src/bourse.ts)) : un carnet d'ordres par ressource, en crédits. Les crédits d'un achat sont réservés sur le trésor, ceux d'une vente y sont versés ; la marchandise part de la planète qui passe l'ordre (il lui faut un comptoir) ou y arrive.
+  - Les ordres sont mis sous séquestre et appariés au meilleur prix.
+  - Le vendeur paie une commission de 5 %, et les ordres expirent au bout de 48 h.
+  - Le prix de référence suit les transactions.
+  - Les bots y vendent leurs surplus, et d'autant plus que le prix monte. À chaque passage, ils vendent le surplus qui vaut le plus cher. Pour le mana et l'uranium, ils gardent de quoi couvrir leurs besoins. Ils y achètent le mana et l'uranium qui manquent à une planète, sur cette planète (voir `approvisionner` plus bas), ce qui manque au bâtiment qu'ils visent (souvent du cristal), et convertissent leurs crédits en trop.
+  - Un bot a au plus 4 achats de mana et d'uranium ouverts. Il ne place ses autres achats que s'il en a moins de 4 en tout. Il a au plus 2 ventes ouvertes : des achats en attente ne l'empêchent pas de vendre. Avant cette séparation, les bots ne vendaient jamais de mana. Les raideurs en accumulaient 27 M chacun par le pillage, et le prix restait bloqué au plafond de 40. Il évolue maintenant entre 2 et 9 sur 90 jours à ×8.
+  - Un bot ne met en vente que ce qui trouve preneur : un ordre d'achat ouvert, ou un échange dans les deux derniers jours. Sinon, des ventes de nourriture que personne n'achetait occupaient ses places de vente, et le cristal, très demandé, ne trouvait plus de vendeurs.
+  - Ses ventes restent au carnet à un prix centré sur la référence. Vendre directement au prix du meilleur acheteur ferait passer chaque échange au-dessus de la référence, et tous les prix monteraient jusqu'aux plafonds : c'est ce qu'a montré un essai.
+  - Leurs prix sont tirés autour de la référence, dans une fourchette symétrique (sinon chaque échange la ferait monter).
+  - Leurs achats n'ont pas de prix maximal. Avec un plafond (2 fois la valeur de base, 5 fois pour le mana et l'uranium), le carnet de la ressource la plus demandée se figeait : ses ventes restaient juste au-dessus du plafond, par exemple 47 G de métal à 2,01 face à des achats à 2,00 après un an à ×8. Les crédits des mineurs ne servaient plus à rien. Sans plafond, sur 240 jours à ×8 avec 400 bots, aucun prix ne dépasse 2,1 fois sa valeur de base. Les échanges sont 2,7 fois plus nombreux, les crédits stockés diminuent de moitié, et les mineurs gagnent environ 30 % de points à âge égal.
+  - **Retour vers la valeur de base** (24 et 25 novembre 2026). Les bots fixent leurs prix autour de la référence, jamais autour de la valeur de base. Avant, le moindre surplus durable faisait glisser le prix jusqu'au plancher (0,3 × la valeur de base), la moindre pénurie le faisait flamber (jusqu'à 4,3 × pour le cristal, 8,6 × pour le mana), et rien ne le ramenait. Trois freins :
+    - **les acheteurs profitent des soldes** (`acheterSoldes`) : sous 0,9 × sa valeur de base, un bot qui a des crédits en trop achète la ressource la plus bradée. Il y met une part de son excédent qui croît avec la décote, jusqu'à la moitié au plancher. Seulement ce qui lui sert : le métal et le cristal sans limite, l'hydrogène, le mana et l'uranium jusqu'à un stock confortable ;
+    - **les vendeurs ne bradent plus** : sous la valeur de base, la réserve qu'un bot garde avant de vendre grossit, 2 fois à 0,7 ×, 11 fois au plancher. Au-dessus, elle fondait déjà ;
+    - **les acheteurs patientent quand c'est cher** (`retenue`) : au-dessus de sa valeur de base, un bot n'achète qu'une part de ce qui lui manque, (valeur de base / prix)² : la moitié à 1,4 ×, un quart à 2 ×, un neuvième à 3 ×. Il attend sa propre production pour le reste. Cela vaut pour ce qui manque au bâtiment visé, pour la conversion des crédits en trop, et pour le mana et l'uranium qui manquent à une planète.
+
+    Sur 240 jours à ×8 avec 400 bots (graines 1 et 2, un relevé tous les 30 jours : 16 relevés par ressource) :
+
+    | Écart moyen à la valeur de base (facteur) | Avant | Soldes et vendeurs | Avec la retenue |
+    |---|---|---|---|
+    | Métal | 1,75 | 1,54 | 1,55 |
+    | Cristal | 2,56 | 1,84 | 1,45 |
+    | Hydrogène | 2,41 | 1,86 | 1,57 |
+    | Mana | 3,53 | 1,62 | 1,34 |
+    | Uranium | 1,82 | 1,27 | 1,21 |
+    | Relevés sous 0,5 ×, sur 80 | 40 | 8 | 5 |
+    | Relevés au-dessus de 2 ×, sur 80 | 8 | 11 | 8 |
+
+    - Le mana ne flambe plus en début de partie : 2,4 à 3,3 × au jour 30, contre 4,9 à 8,6 × avant. Au jour 240, il ne reste plus de mana en vente au plancher (1,7 jour de production avant), et il s'en échange 3 fois plus. Le cristal ne dépasse plus 2,7 × (4,3 avant).
+    - Le métal reste souvent au-dessus de sa valeur de base, autour de 1,5 à 2 × et jusqu'à 2,7 × : il manque vraiment, même quand les bots en achètent moins. Sa valeur de base le sous-estime peut-être.
+    - Les bots actifs gardent moins de crédits : 5 à 6 jours de production au jour 240, contre 7 à 10. Les échanges augmentent de 45 à 66 %.
+    - Au jour 240, par rapport à avant les trois freins : médiane des mineurs +23 et +57 %, des tortues +9 et +29 %, des fleeters +56 et +46 %. Les raideurs restent stables en moyenne (médiane +6 et −17 %). Le pillage varie de −5 et +1 %.
+
+## Les bots
+
+- [profils.ts](src/bots/profils.ts) définit cinq styles de jeu paramétrés : mineur (34 %), raideur (21 %), tortue (17 %), fleeter (13 %) et corrupteur (15 %). Ajouter un style revient à ajouter une entrée.
+- Chaque bot a sa propre **composition** (flotte, défenses, garnison, défense magique), tirée de celle de son profil (`compositionDuBot`, réglages `VARIETE`) :
+  - chaque poids varie entre la moitié et le double ;
+  - chaque unité du profil est délaissée dans 15 % des cas, sauf la navette et le cargo, dont dépendent les raids et le regroupement ;
+  - chaque unité de la même famille absente du profil est adoptée dans 20 % des cas, avec un petit poids.
+
+  Le tirage dépend seulement de la graine de l'univers et du numéro du joueur. Il n'est pas sauvegardé, et un changement de réglage s'applique aussitôt à tous les bots. La garnison et la défense magique décident aussi de ses bâtiments et de ses recherches : sans mage, pas de tour des arcanes. `node outils/compositions.ts` montre la diversité obtenue.
+- **Défense magique** (27 novembre 2026, `magie` et `partMagie` dans [profils.ts](src/bots/profils.ts)) : les mineurs et les tortues achètent des lanceurs de sorts comme des défenses, avec 7 % (mineurs) et 15 % (tortues) de leur surplus, davantage après des attaques (comme les défenses, au plus 30 %). Kamikazes 2, envoûteurs 1, techno-prêtres 1 (1,5 chez les tortues), exorcistes 1. Ces lanceurs ne comptent pas dans le plafond de la garnison, qui ne garde que les troupes, les maîtres et les mages de combat.
+  - Ils agissent avant le premier round (le techno-prêtre, en tombant) : quand le reste de la garnison se met à l'abri (avant une absence, face à une attaque, après un espionnage), ils **restent en position** (`aAbriter` dans [ia.ts](src/bots/ia.ts)). Même face à une attaque écrasante, chacun emporte une unité adverse ou plus. Ceux qui sortent de la tour pendant l'absence vont à l'abri jusqu'au réveil, comme tout ce qui arrive.
+  - Ces profils montent leur tour des arcanes plus haut (jusqu'au niveau 10, un niveau toutes les 3 mines au-delà de 12, contre 5 et un toutes les 5 sinon) : elle forme d'autant plus vite. Ils visent la Maîtrise des arcanes comme les profils qui ont des mages.
+  - Le mana suit la demande : la garnison, plafonnée, se sert d'abord, puis la défense magique prend tout le mana qui reste. Le laboratoire garde celui de la recherche qu'il attend (`manaPourRecherche`) : sans cette réserve, la Maîtrise des arcanes des mineurs tombait de 7 à 4, et les maîtres de 99 à 26 par bot. Un stock qui baisse rend le puits de mana plus rentable à leurs yeux.
+  - A/B sur 180 jours à ×8 avec 400 bots (graines 1 et 2), contre le moteur d'avant (Sceaux compris), avec les exorcistes des raideurs (voir « Mages en raid ») :
+    - pillage subi : mineurs −27 et −24 %, tortues −38 et −21 % ; pillage total −25 % ;
+    - mana : production +53 à +55 %, prix 1,3 à 1,4 × (0,47 × avant), stock 24 à 25 jours de production (54 à 72) ; tour médiane 8, puits 17 à 18 ;
+    - garnison magique des mineurs : 0,6 G → 17 à 18 G ; envoûtements ×1,7 et ×3,9, techno-prêtres ×7 ;
+    - points moyens : mineurs +16 et +23 %, tortues +60 et +61 %, raideurs −13 et +1 %, fleeters −10 et −5 %. Les médianes varient trop d'une graine à l'autre pour conclure ;
+    - effet inattendu : les envoûteurs des mineurs volent les vaisseaux des attaquants, et les mineurs se mettent à piller (flotte de 5 à 6 G → 35 à 39 G, raids ×20 à ×38) ;
+    - retirer les Sceaux seuls ne changeait rien de net, bien qu'ils repoussaient 6 à 7 M sorts, plus que les exorcistes.
+- [emploiDuTemps.ts](src/bots/emploiDuTemps.ts) fait jouer chaque bot par sessions de quelques minutes, plusieurs fois par jour, avec un fuseau horaire et des nuits de sommeil.
+  - La nuit est celle de l'heure réelle : l'univers retient l'heure locale de sa création (`heureDepart`). Avant le 25 novembre 2026, la création comptait pour minuit : dans un univers lancé à 17 h 23, 87 % des bots dormaient à 19 h et 21 h, puis jouaient la nuit. Les simulations, sans heure de départ, commencent toujours à minuit.
+  - Pendant les 6 premières heures d'un univers (`EVEIL_DEPART`), aucun bot ne dort.
+- [creation.ts](src/bots/creation.ts) fixe le profil, la compétence et l'arrivée de chaque bot. Un univers commence par défaut avec 2 000 bots, tous présents dès le départ, sur 8 galaxies.
+- [cycle.ts](src/bots/cycle.ts) gère la vie et le départ des bots. Personne n'est condamné d'avance :
+  - à chaque réveil, un bot se demande s'il continue. Sans déboires, il joue en moyenne 60 jours, plus 300 jours × sa compétence ;
+  - le découragement accélère son départ, jusqu'à 2 fois. Il mesure les pertes nettes récentes, effacées de moitié en 3 jours, au regard de deux jours de production. Les pertes comptent le pillage, les unités détruites et la corruption subie ; les gains (butin, piratage, corruption) s'en déduisent. Un raideur qui perd des vaisseaux mais rapporte gros n'est donc pas découragé ;
+  - sur 90 jours à ×8 avec 400 bots : environ 260 abandons, et 19 % des joueurs présents sont inactifs. Avec des durées deux fois plus courtes (30 jours + 150 jours × compétence), il y avait environ 465 abandons et 30 % d'inactifs. Les médianes de points étaient de 30 à 100 % plus basses, et chaque mineur subissait un tiers de pillage en moins, absorbé par les inactifs. Sans aucun abandon (essai), le pillage subi par les mineurs triplait. Avec un découragement plus fort (jusqu'à ×4, mesuré sur un jour de production), il y avait 735 abandons et 40 % d'inactifs : les remplaçants, repartis de zéro, faisaient baisser toutes les médianes ;
+  - un bot qui abandonne est aussitôt remplacé par un nouveau venu, qui arrive dans les 12 heures, protégé comme débutant : le nombre de bots en jeu reste constant ;
+  - l'abandonné reste dans l'univers, figé : c'est une cible. Il est signalé inactif au bout de 7 jours, puis retiré au bout de 30 ([suppression.ts](src/suppression.ts)). Ses planètes disparaissent et leurs positions redeviennent colonisables. Les réseaux adverses qui y étaient installés rentrent, les rapports d'espionnage sur elles sont oubliés. Les numéros de planètes libérés sont réutilisés : la sauvegarde ne grossit pas indéfiniment.
+- [ia.ts](src/bots/ia.ts) est l'IA. Elle attribue un score d'utilité à chaque action possible :
+  - bâtiments selon leur rentabilité. L'énergie passe en priorité quand le bilan ne couvre plus le prochain bâtiment, dômes et générateurs compris (qui ne se construisent que si l'énergie suit). En déficit, le bot construit tout de suite la centrale la plus efficace qu'il peut payer, au lieu d'attendre la meilleure. Avant cette règle, il attendait souvent une centrale solaire faute de cristal : 28 % des planètes étaient en déficit, avec des mines à 71 % en médiane. Après : 17 %, à 88 % ;
+  - **l'énergie d'abord** : un bâtiment qui consomme de l'énergie (producteur, dôme, générateur) n'est retenu que si le surplus le couvre déjà. Sinon la centrale passe avant, même chez un bot peu compétent qui prend ce qu'il peut payer. Au jour 90 à ×8 (deux graines), plus aucune planète ne tourne sous 90 % de son énergie. Avant cette règle, c'était le cas de 55 à 98 % des planètes des bots peu compétents (compétence ≤ 0,35), et de 11 à 18 % de celles des mineurs et tortues compétents, que le regroupement privait de leur centrale. Les bots peu compétents produisent 7 à 15 % de plus ;
+  - recherches selon les objectifs du profil. Si la meilleure manque de ressources ordinaires (souvent d'hydrogène), le bot en garde le coût de côté, fait venir ce qui manque de ses autres planètes, et lance en attendant une autre recherche payable avec le reste, à condition qu'elle soit finie avant (26 novembre 2026 ; avant, il attendait sans rien lancer). Dans une partie réelle, à 12 h de jeu, les meilleurs bots produisaient autant que le joueur, mais avaient 0 à 4 niveaux de recherche contre 7. Sur 400 bots à ×8, la médiane des niveaux de recherche passe de 4 à 7 au jour 1, de 17 à 24 au jour 3, et de 32 à 37 au jour 7, sans perte de points jusqu'au jour 120 (2 à 9 % de moins au jour 180, selon la graine). Un bonus à l'extracteur d'hydrogène quand une recherche ou un bâtiment en manque a aussi été essayé, puis retiré : presque aucun gain au début (5 recherches au jour 1), et 4 à 11 % de points en moins au jour 180 ;
+  - **file remplie** (`remplirFile`, 25 novembre 2026) : à chaque réveil, après le bâtiment lancé, le bot met en file les suivants, d'après les niveaux prévus, tant que son stock les paie déjà et que l'énergie les couvre. Sa file va de 2 à 10 bâtiments selon sa compétence. Un bâtiment mieux classé mais pas encore payable (souvent le laboratoire ou le chantier, faute d'hydrogène) : le bot compétent en garde le coût de côté et dépense le reste. Avant, il ne lançait qu'un bâtiment par planète et par réveil, et ses réveils limitaient sa croissance, pas ses ressources : à ×8 (400 bots), il gardait en métal 50 à 100 fois le prix de sa prochaine mine pendant les trois premiers jours. Désormais 1 à 3 fois. Points médians au jour 1 : 171 au lieu de 8 ; jour 3 : 1 255 au lieu de 55 ; jour 14 : 35 400 au lieu de 6 700 ;
+  - unités : le bot achète le type le plus en retard sur la composition voulue. S'il manque du mana ou de l'uranium à la planète, il le fait venir et l'attend (voir plus bas). Si rien ne peut venir, il achète l'unité payable suivante.
+
+  Elle repère ses cibles en privilégiant les inactifs signalés publiquement, puis reste connectée jusqu'à l'arrivée de ses rapports. Elle pille selon le gain, le risque et la distance, et met sa flotte et sa garnison à l'abri avant la nuit (compétence 0,5 et plus). Avant une longue absence, elle met aussi en file le prochain bâtiment de chaque planète (voir « Ses raids et ses absences »).
+
+  Réveillée, si elle voit une attaque ou une frappe arriver, elle met les vaisseaux et la garnison de la planète visée à l'abri. Ses défenses restent, et ses ressources restent pillables : les raids continuent. Si elle connaît la flotte adverse (Divination 3) et qu'elle peut être nettement plus forte qu'elle sur place (×1,5), elle la laisse venir (voir « Défense active » plus bas). Une planète espionnée depuis moins de 3 h met de même sa flotte à l'abri quand le bot part.
+
+  **Ses flottes** (25 novembre 2026). Avant, les raids partaient toujours de la planète qui avait le plus de vaisseaux à cet instant, aucun bot n'envoyait de flotte d'une planète à l'autre ni n'en rappelait, et les débris ne comptaient pas dans le gain d'un raid. Désormais :
+  - **base des raids** (`baseDesRaids`) : la planète qui a la plus grosse flotte de combat, en comptant celle qui est à l'abri et celle qui est en vol et y reviendra. Pendant un raid, la base ne change donc pas ;
+  - **flotte rassemblée** (`rassemblerFlotte`) : les profils offensifs (compétence au-dessus de 0,35) envoient en stationnement sur leur base la flotte de combat et les recycleurs de leurs autres planètes, jusqu'à 2 envois par réveil, en gardant un créneau libre pour les raids. Une flotte doit valoir au moins 20 000 et 2 % de celle de la base, et le carburant moins de 1/50 de sa valeur. Les transporteurs restent, pour les envois entre planètes, et une planète menacée garde sa flotte. Avant, 19 à 26 % de la flotte de combat des raideurs et 24 à 44 % de celle des fleeters dormaient sur des planètes qui ne raidaient jamais (400 bots, 90 jours à ×8) ;
+  - **chasse aux flottes** : le gain d'un raid compte les débris de la flotte adverse en position, autant que les recycleurs de la base en emportent. Les recycleurs partent juste après l'attaque, assez lentement pour arriver une minute après le combat. Une cible qui n'a pas de butin mais une flotte à abattre devient donc intéressante. Le recyclage ordinaire (champs des combats où le bot était) traite jusqu'à 3 champs par réveil au lieu d'un, et saute ceux vers lesquels ses recycleurs sont déjà en route ;
+  - **frappe puis raid** : après une frappe de missiles, des sondes partent aussitôt, réglées pour arriver une minute après l'impact, et le bot reste connecté pour lire leur rapport. Si la voie est ouverte, il pille. Avant, le rapport de la cible était marqué exploité par la frappe, et le bot refusait de sonder à nouveau une cible vue depuis moins de 12 h : la frappe n'était jamais suivie d'un raid voulu, et la cible avait le temps de rebâtir ;
+  - **riposte** (`riposter`) : quand une attaque ou une frappe arrive, les profils qui gardent des sondes (offensifs et corrupteur) sondent la planète d'où elle vient, au plus 2 par réveil. Pendant que sa flotte est en route, elle est souvent dégarnie : s'il y a de quoi piller, le raid part, à condition d'arriver avant le retour de cette flotte. Cette condition vaut pour tout raid sur une planète d'où est partie une attaque reçue ;
+  - **défense active** (`defendre`) : face à une attaque dont elle connaît la flotte (Divination 3, compétence 0,35 et plus), la planète visée se défend si elle peut être nettement plus forte que l'attaquant (×1,5), défenses, garnison, unités à l'abri et renforts déjà en route compris. Au besoin, le bot y envoie en stationnement la flotte de combat de sa base, ou rappelle les attaques parties de cette planète, s'ils arrivent avant l'ennemi. Ses unités restent alors en position, et une base qui ne tiendrait pas sans ses unités en position ne raide pas. Avant une longue absence, il met quand même tout à l'abri : d'autres attaques, qu'il ne verrait pas, peuvent suivre. Contre une frappe de missiles, qui touche les unités en position, il met toujours à l'abri.
+
+  Sur 180 jours à ×8 avec 400 bots (graines 1 et 2, au jour 180, contre le moteur d'avant) :
+  - la flotte de combat hors de la base passe de 13 % à 5 et 6 % de la valeur chez les raideurs, de 25 % à 4 et 6 % chez les fleeters (médiane par bot : de 33 % à 5 %, de 44 à 50 % à 5 et 6 %). Il y a 1 200 à 1 400 rassemblements par jour ;
+  - les fleeters en profitent le plus : moyenne +29 et +115 %, flotte de combat ×1,8 et ×2,2, pillage +102 et +75 %. Les corrupteurs aussi : moyenne +57 et +43 %. 2 à 3 % des attaques sont des chasses (débris attendus plus gros que le butin) ;
+  - les raideurs reculent : moyenne −24 et −27 %, flotte de combat −65 et −62 %, pillage subi +51 et +35 %, alors que leur propre pillage monte de 10 et 9 % et que leurs pertes ne bougent pas (+3 et −6 %). Ils restent en tête en moyenne, pas toujours en médiane (graine 2 : 1,65 M, contre 1,69 M aux corrupteurs). Lequel des quatre changements produit ce recul n'a pas été isolé ;
+  - mineurs et tortues : moyennes −18 et +2 %, +28 et −1 % ; les médianes varient fortement d'une graine à l'autre ;
+  - pillage total +17 % sur les deux graines, recyclage +11 et 0 %, débris laissés au sol ×5 et ×2,3 ;
+  - 13 000 à 15 000 ripostes et environ 116 000 sondages après une frappe ; les frappes augmentent de 16 et 4 %. La défense active reste rare : 65 renforts et 3 rappels en 180 jours, car un attaquant ne vient qu'avec deux fois la force qu'il a vue ;
+  - 9 % de vols en plus, sans calcul plus long.
+
+  **Ses raids et ses absences** (25 novembre 2026, suite). Mesuré avant sur 90 jours à ×8 avec 400 bots (graines 1 et 2) :
+  - 60 % des combats gagnés laissaient au moins le gain minimal d'un raid sur une planète sans défense ni flotte, soit 116 et 122 G (23 % du pillage). Le rapport du combat était marqué exploité, et une cible sondée depuis moins de 12 h n'était pas sondée à nouveau : personne ne revenait le chercher ;
+  - contre une cible défendue, la flotte de combat entière partait : 3,1 et 2,6 fois la force voulue en médiane, 16 à 18 fois au quart supérieur. Dans 21 et 23 % de ces réveils, une deuxième cible défendue aurait pu être prise avec le reste ;
+  - 0,5 % des raids choisis échouaient faute d'hydrogène, mais les plus gros (11 et 13 G de gain attendu, 6 M en moyenne contre 1,5 M de butin moyen). Le rapport était perdu, et le bot arrêtait de piller pour ce réveil ;
+  - 73 % des planètes n'avaient aucune construction en cours au départ pour une longue absence, et 68 % ni construction ni file.
+
+  Désormais :
+  - **deuxième vague** : le rapport laissé par un combat montre à l'attaquant ce qui reste (ressources, flotte, défenses), et il n'est plus marqué exploité. Le bot y revient avec ce qu'il a sur sa base, si le gain vaut le déplacement, comme pour un rapport de sonde ;
+  - **flotte partagée** : contre une cible défendue, un bot compétent (au-dessus de 0,35) n'engage que la force voulue par son profil, plus la moitié (`SURPLUS_RAID`). Le reste peut viser une autre cible dans le même réveil. Un bot moins compétent engage toujours tout ;
+  - **fermes** (`noterFerme`) : il retient ses 10 cibles les plus rentables, d'après leur production (si un rapport a montré leurs mines) ou leur dernier butin, censé revenir en 12 h. Il les sonde de nouveau avant toute autre cible quand elles devraient rapporter 3 fois le gain minimal d'un raid, au plus tôt 2 h après le dernier passage. Il oublie une ferme qui change de mains, ou sondée deux fois sans raid derrière ;
+  - **carburant** : un raid n'est choisi que si la base a l'hydrogène du trajet. Sinon il attend, le rapport reste exploitable, et la base demande deux fois ce carburant aux autres planètes (voir `approvisionner` plus bas). Une cible passée sous la protection des débutants depuis le rapport est écartée avant l'envoi ;
+  - **file avant l'absence** (`preparerAbsence`) : avant une absence de plus de 4 h, chaque planète d'un bot compétent met en file le bâtiment qu'elle vise, ou celui qui suivra la construction en cours (l'énergie qu'elle consommera comptée). Il démarre seul dès que la production le paie, au lieu de laisser ces ressources aux pillards. Au réveil, ce qui n'a pas démarré quitte la file : il n'avait rien coûté, et le bot choisit de nouveau ;
+  - **alerte d'espionnage** : une planète sondée depuis moins de 3 h (le temps qu'un rapport reste bon pour un raid) par un joueur qui peut l'attaquer met sa flotte et sa garnison à l'abri quand le bot part (compétence 0,35 et plus), et ce qui y rentre. Au réveil suivant, tout ressort pour les raids, puis y retourne tant que dure l'alerte.
+
+  Sur 180 jours à ×8 avec 400 bots (graines 1 et 2, au jour 180, contre le moteur d'avant ces six points) :
+  - le pillage total monte de 70 et 101 %, les combats doublent (+102 et +111 %). Environ 970 000 deuxièmes vagues (et suivantes) : 63 % des attaques. Les premiers raids baissent de 22 à 24 % ;
+  - pillage subi : raideurs +120 et +159 %, fleeters +125 et +341 %, corrupteurs +47 et +16 %, mineurs +8 et 0 %, tortues +13 et +18 %. Les pertes baissent pour presque tous (−9 à −37 %) ;
+  - points : raideurs médiane −22 et −7 %, moyenne +2 et +35 % ; fleeters médiane +189 et +14 %, moyenne +102 et −11 % ; corrupteurs médiane −35 et −41 %, moyenne −15 et −35 % ; mineurs médiane +45 et −18 %, moyenne −35 et −49 % ; tortues médiane +8 et −9 %, moyenne −23 et −42 %. Sur la graine 2, la médiane des fleeters (1,57 M) passe devant celle des raideurs (1,54 M) ;
+  - stock médian des planètes (en heures de production) : −6 à −53 % selon le profil ;
+  - environ 470 000 raids avec une part de la flotte, 420 000 sondes vers des fermes, 1 000 réveils où le meilleur raid attendait son hydrogène ;
+  - 880 000 bâtiments mis en file avant une absence, dont 16 % ont démarré pendant ; 1,35 à 1,49 million de mises à l'abri après un espionnage ;
+  - espionnages −20 et −14 %, frappes −23 et −3 %, débris laissés au sol −38 et −71 % ; calcul +17 et +26 %.
+  La part de chaque point dans ces écarts n'a pas été isolée.
+
+  **Garnison à l'abri** (24 novembre 2026). Avant, troupes et mages restaient toujours en position. Sur 180 jours à ×8 avec 400 bots (graines 1 et 2) :
+  - la garnison était présente dans 73 à 85 % des combats subis, et anéantie dans 68 à 79 % d'entre eux. Les flottes qui attaquaient valaient en moyenne 300 à 500 fois la garnison ; chez les mineurs et les tortues, 45 fois toute la défense de la planète ;
+  - les mineurs et les tortues perdaient ainsi 96 % de ce qu'ils mettaient dans leur garnison, environ un tiers de toutes leurs pertes en défense ;
+  - la garnison ne bloquait pas sur son plafond : 9 à 35 % seulement des planètes l'atteignaient.
+
+  Depuis, elle suit la flotte : à l'abri avant une absence de plus de 4 h et face à une attaque, de retour en position au réveil. La garnison à l'abri compte dans le plafond, pour que le bot ne rachète pas ce qu'il a mis de côté. Mêmes réglages, avant → après :
+  - médiane des mineurs : 497 k → 564 k et 494 k → 556 k (+13 % sur les deux graines). Les autres profils varient dans un sens ou dans l'autre selon la graine ;
+  - la garnison n'est plus en position que dans 45 à 55 % des combats : entre deux sessions rapprochées, et chez les bots peu compétents. Là, elle reste anéantie. Les pertes de garnison baissent de 14 à 50 % selon le profil et la graine, les achats de 13 à 34 % ;
+  - le pillage total augmente de 8 % (graine 1) et de 1 % (graine 2) ;
+  - le mana perd son principal débouché : son prix tombe au plancher (0,3 ×) dès le jour 60 à 90, contre 0,4 à 0,8 × au jour 180 auparavant, et son stock passe de 12 à 14 jours de production à 17 à 24. La garnison absorbait l'équivalent de presque toute la production de mana.
+
+  Une variante avec un plafond plus haut (24 h de production de la planète) gardait le mana rare (2 à 4,5 × au jour 180), mais les garnisons, plus grosses, mouraient quand même : médiane des mineurs −14 à −15 % sur les deux graines.
+
+  Les colonies sont son premier levier de croissance : elle vise Astrophysique ≈ mine de métal / 2. Elle a ainsi 4,6 à 5,4 planètes au jour 30 à ×8, contre 2 à 4,4 auparavant.
+
+  Pour choisir où coloniser (`valeurEmplacement`), elle examine 12 positions libres à ±15 systèmes, de 1 à 15. Elle les note sur ce qu'elles produiraient à niveau de bâtiment égal : hydrogène et nourriture selon la température, mana et uranium selon les gisements, au prix de la bourse et selon l'intérêt de son profil. Avant, elle ne regardait que 6 positions, de 4 à 13, et seulement leurs gisements : les positions 1 à 3 et 14 à 15, qui portent 41 % des gisements, restaient vides, et 39 % seulement de ses colonies avaient un gisement.
+
+  Elle n'achète pas plus d'un jour de production en attente au chantier spatial ou à la caserne. Un atelier dont la file dépasse la moitié de cette limite passe en priorité dans ses constructions. Ses bâtiments de soutien (usine, chantier, caserne, laboratoire) suivent ses mines sans plafond, ce qui lui ouvre la fin de partie. Sur 6 mois à ×8 avec 2000 bots, au jour 180 :
+  - 97 joueurs ont des léviathans ;
+  - 7 % des planètes actives ont une fabrique moléculaire ;
+  - les files restent sous 1,5 jour, alors que sans ce plafond, elles atteignaient des années et 92 Mo de sauvegarde.
+
+  Les profils pacifiques (mineur, tortue) servent leurs défenses avant leur flotte dans la file du chantier. Leur part de défense croît avec les raids subis par jour de jeu, au plus 60 % du budget. Pour acheter avec ses crédits en trop, un bot pondère l'avance de chaque ressource par son prix rapporté à sa valeur de base : il achète ce qui est bradé plutôt que ce qui flambe.
+
+  Avec le trésor, les bâtiments et la recherche d'un bot se paient sur le trésor entier : les planètes vues d'abord passent avant, et ce qu'elles gardent pour leurs bâtiments, les suivantes ne le dépensent pas (`creditsGardes`). Les unités de chaque planète reçoivent ensuite une part du trésor restant, à proportion de sa production de crédits (`repartirCredits`). À la bourse, la réserve et l'excédent de crédits sont ceux de ses planètes qui ont un comptoir, comme quand chacune gardait ses crédits.
+
+  A/B du trésor (27 novembre 2026, 400 bots, ×8, 180 jours, deux graines, règles inchangées) : le piratage, qui prend maintenant 75 % du trésor entier, est multiplié par 3 à 4 (1,5 T contre 0,43 à 0,49 T au jour 180), et les crédits en circulation diminuent de moitié. Les bots ont 1,6 à 2 fois plus de hackers, 70 % de désertions en moins et 40 à 50 % de corruption en plus. Il y a 40 % d'échanges en moins à la bourse, mais plus gros : leur volume en crédits augmente de 25 à 40 %. La production de métal baisse de 8 à 15 %, les points des raideurs et des corrupteurs aussi ; les autres profils varient d'une graine à l'autre. Ne compter que les planètes à comptoir dans la réserve des bots n'a rien changé de mesurable. Le taux de piratage reste à 75 % pour l'instant (choix du joueur).
+
+  Les profils pacifiques **regroupent leurs ressources** (`regrouper`). Sans cela, chaque planète épargnait seule pour son prochain bâtiment, et le pillage vidait ses réserves. Passé une centaine de jours, la prochaine mine coûtait environ 150 h de production, quand une planète pillée n'en gardait qu'environ 54 h : 92 % de leurs planètes ne construisaient plus rien.
+  - Un seul projet à la fois : le plus rentable, d'après le score du classement des bâtiments (gain horaire rapporté au coût, urgence de l'énergie), parmi ceux à qui il manque de quoi remplir un transport (20 000). Jusqu'au 24 novembre, c'était la planète à qui il manquait le moins.
+  - Il met ce bâtiment en file : il démarre de lui-même à l'arrivée des ressources, qui ne restent pas exposées.
+  - Ses autres planètes lui envoient ce qui manque, avec leurs cargos. Les ressources en vol ne se pillent pas.
+  - Une planète qui épargne pour sa centrale garde de quoi la payer : elle ne cède que le reste.
+
+  Sur 240 jours à ×8 avec 400 bots (deux graines) :
+  - les mineurs gagnent 25 à 75 % de points à âge égal, les tortues environ 40 % en moyenne ;
+  - un projet en file attend en médiane 3 à 4 h de production ;
+  - les raideurs ne changent pas ;
+  - les fleeters, qui pillent davantage les mineurs, perdent 30 à 55 % de flotte de combat ;
+  - les défenses des mineurs et des tortues baissent de moitié, parce que les unités s'achètent sur le stock des planètes. Leurs pertes baissent pourtant d'un tiers.
+
+  Les profils offensifs ne regroupent pas : chez eux, expédier le stock faisait fondre la flotte de combat d'environ 30 %.
+
+  Tous les profils **font venir ce qui manque** là où il manque (`approvisionner`), toutes ressources confondues depuis le 25 novembre 2026 (avant : le mana et l'uranium seulement). Chaque planète paie ses unités sur son propre stock, et le laboratoire paie seul les recherches. Ce qui manque est noté par planète : au laboratoire pour la meilleure recherche, et ailleurs pour l'unité prioritaire de la flotte, des défenses ou de la garnison, quand le stock ne suffit pas à en payer 10 (garnison) ou 3 (flotte et défenses).
+  - D'abord depuis ses autres planètes, la plus fournie en premier, en un seul transport par planète, au plus 2 envois par réveil, après les raids. Chacune garde le coût de son prochain bâtiment et le carburant du trajet, puis cède la moitié du reste, sauf de ce qui lui manque à elle-même. Les crédits ne voyagent pas : ils sont au trésor. Un envoi doit valoir au moins 12 000 (12 000 de métal, 1 500 de mana), sauf s'il apporte tout le mana ou l'uranium qui manque.
+  - Le mana et l'uranium qui manquent encore s'achètent en bourse, autour du prix de référence, sur la planète même. Sans comptoir, elle achète sur la planète du bot qui a le plus grand comptoir. Les autres ressources se produisent partout : la planète les attend.
+  - Si le mana ou l'uranium ne peut pas venir (aucune planète qui puisse en céder, aucun vendeur), la planète achète l'unité payable suivante, même en avance sur sa part.
+
+  Toutes ressources, sur 180 jours à ×8 avec 400 bots (graines 1 et 2, au jour 180, contre le seul mana et uranium) :
+  - les mineurs en profitent le plus : médiane +74 et +67 %, moyenne +57 et +47 %, niveaux de recherche +40 et +35 %, colonies +21 et +12 % ;
+  - raideurs : médiane +66 et +21 %, moyenne +32 et +9 %, pillage +30 et +19 %. Tortues : moyenne +7 et +60 % (médiane −17 et +169 %, une seule graine nette). Fleeters : moyenne −1 et −14 %. Le corrupteur recule : médiane −21 et −30 %, son pillage −39 % sur les deux graines ;
+  - pillage total +4 et +18 %, déserteurs +34 et +17 %. Métal 1,40 → 1,13 et 1,54 → 1,22 × sa valeur de base ; l'hydrogène baisse (0,73 → 0,59, et au plancher sur la graine 2) ;
+  - 25 % de vols en plus et un calcul 35 % plus long. Les transports entre planètes d'un même bot doublent (38 et 42 en vol au jour 180, contre 22 et 17), valent 57 à 76 k en médiane et ne se croisent presque jamais.
+
+  Avant, le bot achetait le mana en bourse une fois tous les 7 réveils environ (`commercer`), pour l'ensemble de ses planètes, et pas forcément là où il manquait. Une unité prioritaire sans mana bloquait toute la composition : au jour 365 à ×8 avec 2 000 bots, 33 à 61 % des planètes avec caserne ne formaient plus rien faute de mana. Leur infanterie, payée en nourriture et en crédits, restait pourtant abordable. Le mana se vendait au prix plancher.
+
+  Sur 180 jours à ×8 avec 2 000 bots (graine 1, même graine avant et après) :
+  - au jour 180, 10 à 25 % des planètes avec caserne attendent encore leur mana, selon le profil ;
+  - prix du mana : 1,2 à 1,7 × sa valeur de base du jour 60 au jour 180, alors qu'il restait au plancher (0,3 ×) dès le jour 75. Il s'en échange 7,5 G au lieu de 3,3 G, et le stock tombe de 16,6 à 7,9 jours de production ;
+  - garnisons au jour 180, en valeur (troupes / mages) : mineurs 1,9 / 1,3 G, raideurs 2,8 / 4,1 G, tortues 1,0 / 0,6 G, fleeters 0,3 / 0,6 G. La flotte et la garnison des mineurs passent de 5,5 à 8,7 G ;
+  - les combats avec de la magie passent de 0,97 à 1,4 M (+45 %), et les unités tuées par kamikazes augmentent de 28 % ;
+  - les raideurs reculent : −27 % de médiane au jour 180 (2,6 M → 1,9 M), −11 % de flotte et −6 % de pillage. Les garnisons des cibles combattent avec la planète, et chaque raid coûte plus cher : leurs pertes passent de 31 à 36 % de leur butin à 42 à 44 %. Les fleeters reculent d'environ 10 %. Les mineurs et les tortues varient de −11 à +8 % selon le jour, sans tendance nette ;
+  - les crédits immobilisés dans les achats de mana et d'uranium restent faibles (11 à 22 M par profil), et ces achats ne saturent pas plus souvent les ordres des bots qu'avant ;
+  - la nourriture s'accumule autant (environ 100 jours de production en stock), car les garnisons restent petites ;
+  - le calcul prend 21 % de temps en plus (86 min au lieu de 71), surtout à cause des envois : il y a 31 % de vols en plus.
+
+  Ce n'est qu'une graine : l'ampleur du recul des raideurs reste à confirmer.
+
+  Pour les hackers, elle raisonne comme un joueur :
+  - elle garde une petite part de son trésor en hackers, comptés sur toutes ses planètes (la première qui a un centre d'espionnage les forme) ;
+  - après un piratage subi, elle vise un hacker de plus que le pirate, si les crédits à protéger valent la dépense ;
+  - pour attaquer, elle vise un hacker de plus que ses cibles riches.
+
+  Pour les espions :
+  - elle garde un contre-espion par tranche de 25 000 de production horaire ;
+  - si une fuite apparaît, elle en vise 1,5 fois le nombre d'espions que la fuite trahit ;
+  - elle n'en garde jamais plus que la planète ne peut en payer, la solde (contre-espions, espions et réseaux) restant sous le quart de ses crédits produits. Les contre-espions passent avant les espions.
+
+  Les profils offensifs lancent des réseaux à partir de la mine 12, depuis leur planète de raid, et pas plus que leur niveau d'Espionnage. Ils choisissent, parmi leurs rapports récents qui montrent les bâtiments, la cible au meilleur gain net (butin moins pots-de-vin et solde, réduit par les contre-espions vus). Il leur faut un jour de pots-de-vin d'avance. Ils rappellent un réseau tombé sous 5 espions. Le rapport qu'une attaque laisse à l'attaquant garde les bâtiments et les recherches du rapport d'espionnage précédent : une planète pillée reste une cible de réseau sans être sondée à nouveau.
+
+  Le **corrupteur** (`corruption` dans son profil) a l'économie d'un mineur et vit des réseaux :
+  - dès la mine 8, il garde sur chacune de ses planètes de quoi lancer deux réseaux au plafond ; leur solde peut prendre 60 % des crédits produits ;
+  - il lance jusqu'à 3 réseaux par réveil, chacun depuis sa planète qui a le plus d'espions, sans autre limite que ses espions, ses crédits et ses rapports ;
+  - il sonde 7 réveils sur 10, avec 4 sondes de plus par cible pour voir les bâtiments, et en garde 30 ; il vise jusqu'à 3 fois ses points ;
+  - il pousse l'Espionnage (mine ÷ 1,5), la Divination et le centre d'espionnage, passe à la bourse un réveil sur deux pour vendre son butin, et préfère le comptoir (×1,5).
+
+  Mesuré sur un an à 2 000 bots (×8, graine 1, avant la correction du rapport d'attaque), contre le moteur d'avant (quatre profils, limite au niveau d'Espionnage) :
+  - le corrupteur finit 2e : médiane 1,46 M (jours 300 à 365), contre 2,75 M aux raideurs et 0,81 M aux mineurs. Il a environ 8 réseaux, atteints dès le jour 30 ;
+  - mais il vit surtout du pillage : ses sondages lui donnent des cibles faciles (1,6 M de raids, 1,9 T pillés, 460 G piratés), contre 295 G détournés, dont la moitié repart en pots-de-vin ;
+  - ce qui l'arrête : moins de 10 espions sur sa meilleure planète (41 % des corrupteurs au jour 365), pas 24 h de pots-de-vin d'avance (29 %), aucun rapport utilisable (26 %). Les raideurs n'avaient déjà en médiane que 6 réseaux pour Espionnage 12 ;
+  - la corruption totale passe de 607 à 784 G sur l'année, environ 3 % de la production quotidienne. Les déserteurs passent de 2,0 à 6,6 M, les espions arrêtés de 0,9 à 1,9 M. Les moyennes des autres profils bougent de ±4 %, le pillage de −2 %, les prix pas.
+
+  Quand une cible est trop défendue pour un raid, mais pas pour un piratage, le bot envoie une seule unité bon marché, sacrifiée, pour porter le piratage.
+
+## Équilibrage
+
+Toutes les constantes de jeu sont dans [contenu.ts](src/contenu.ts) : coûts, production, unités, vol et combat. Les noms et les valeurs sont propres au projet. Le comportement des bots se règle dans [profils.ts](src/bots/profils.ts), [creation.ts](src/bots/creation.ts) (compétence) et [cycle.ts](src/bots/cycle.ts) (durée de jeu, découragement). La boucle de réglage : modifier un fichier, lancer `npm run simuler`, comparer.
+
+## Performances mesurées
+
+Vitesse ×8 :
+
+| Univers | Durée simulée | Calcul | Par jour de jeu | Mémoire | Sauvegarde (compressée) |
+|---|---|---|---|---|---|
+| 400 bots, 2 galaxies | 90 jours | 3 min 40 s | 2,5 s | 118 Mo | 9,6 Mo (1,8 Mo) |
+| 2 000 bots, 8 galaxies | 90 jours | ~19 min | 12,6 s | | 43 Mo (7,7 Mo) |
+| 2 000 bots, 8 galaxies | 365 jours | 156 min | 26 s (28 s au 2e semestre) | 350 Mo au plus | 56 Mo (10 Mo) |
+
+Le coût par jour grandit avec l'âge de l'univers (plus de planètes, de flottes et de combats). Avec 2 000 bots à ×8, une absence de 8 heures se rattrape en 4 à 7 s.
+
+## Une année à 2 000 bots (graine 1, ×8, 8 galaxies)
+
+Mesuré le 24 novembre 2026 avec `node outils/suivi.ts` (un relevé tous les 5 jours ; tableaux : `node outils/suivi-rapport.ts`), avec l'énergie d'abord et le regroupement par rentabilité.
+
+- **Population** : 5 467 abandons dans l'année (15 par jour), 18 % d'inactifs à la fin, âge médian des actifs 87 jours. 14 900 planètes (50 % des positions).
+- **Points médians au jour 365** : raideur 2,42 M, fleeter 941 k, mineur 908 k, tortue 688 k. Les dix premiers sont des raideurs (84 à 151 M).
+- **Par âge** (`outils/progression.ts`) :
+
+  | Profil | 60–120 j | 120–200 j | 200–300 j | 300 j et plus |
+  |---|---|---|---|---|
+  | Raideur | 1,83 M | 5,14 M | 13,5 M | 35,7 M |
+  | Fleeter | 1,05 M | 1,80 M | 2,39 M | 3,74 M |
+  | Mineur | 1,02 M | 2,10 M | 2,49 M | 3,49 M |
+  | Tortue | 808 k | 1,48 M | 2,10 M | 2,41 M |
+
+  Les nouveaux venus progressent comme les bots du départ au même âge : ils ne sont pas écrasés à leur arrivée.
+- **Énergie** : aucune planète en déficit de toute l'année (22 % lors de l'année simulée juste avant l'énergie d'abord).
+- **Pillage** : 27,6 T dans l'année, l'équivalent de toute la production pillable des bots actifs. Les mineurs en subissent 8,6 T et les raideurs 11 T, car ils se pillent entre eux.
+- **Missiles** : 3,3 M frappes, 14,2 M missiles tirés pour 217 G de valeur. Les boucliers anti-nucléaires n'en arrêtent que 4 %. Les frappes détruisent 121 G, soit 0,56 de ce qu'elles coûtent, et moins de 1 % de toutes les pertes. Seuls les raideurs et les fleeters ont des silos ; les mineurs n'ont presque aucun générateur de bouclier (11 dans tout l'univers).
+- **Magie** : un combat sur quatre lance des sorts.
+  - 122,6 M unités envoûtées, pour 926 G : 7 % de toutes les pertes.
+  - Les kamikazes tuent 124,7 M unités et les techno-prêtres en emportent 18,5 M.
+  - Les exorcistes et les Sceaux (retirés depuis) annulent 130 M sorts, autant qu'il en réussit.
+  - Les raideurs détiennent 1,4 M des 1,5 M envoûteurs, jusqu'à 143 000 par bot.
+- **Bourse** : 25,5 M transactions, environ 100 G de crédits échangés par jour, 1,39 T de commissions.
+  - Il s'échange plus de métal et de cristal qu'il ne s'en produit.
+  - Les prix oscillent d'un extrême à l'autre : le cristal entre 0,3 et 3,7 fois sa valeur de base, le métal de 3,8 au jour 30 à 0,3 au jour 365.
+  - Le mana reste au plancher (0,3 ×) du jour 75 à la fin.
+  - L'essentiel des ventes au plancher vient du butin des raideurs : 73 des 79 G de métal en vente et 730 des 735 M de mana.
+  - La nourriture ne s'échange jamais (164 jours de production en stock).
+- **Crédits** : 221 G en circulation au jour 365, et toujours en hausse. Les raideurs en gardent 27 jours de leur production, les mineurs 9.
+- **Espionnage** : environ 5 800 réseaux, 2,2 G détournés par jour. Les hackers plafonnent vers 410 M depuis le jour 240.
+
+## État de l'équilibrage (400 bots, 2 galaxies, 90 jours, vitesse ×8, graine 1)
+
+Mesuré le 24 novembre 2026, avec le regroupement des ressources (par rentabilité), l'énergie d'abord, sans plafond d'achat à la bourse, les compositions personnelles, les troupes en raid, le recalibrage de l'ingénieur et du plasma, les techno-prêtres, le nouveau choix des colonies, des abandons deux fois moins fréquents, et moins d'hydrogène, de mana et d'uranium. Moyennes par bot encore présent, inactifs compris ; pillage en valeur pondérée :
+
+| Profil | Points moyens | Médiane | Raids | Pillé | Subi | Planètes |
+|---|---|---|---|---|---|---|
+| Raideur | 1,62 M | 1,02 M | 1 855 | 2,7 G | 1,06 G | 6,2 |
+| Fleeter | 626 k | 447 k | 592 | 0,81 G | 0,85 G | 5,6 |
+| Mineur | 483 k | 487 k | 1,3 | 0 | 0,71 G | 5,5 |
+| Tortue | 426 k | 380 k | 0,2 | 0 | 0,68 G | 4,7 |
+
+Les raideurs occupent tout le haut du classement (les 15 premiers), avec une forte variance : c'est un style à risque. Mineurs et tortues sont les fermes. 260 bots ont abandonné en 90 jours ; 19 % des joueurs présents sont inactifs. 41 % des combats engagent des troupes, et 63 % des colonies sont fondées sur un gisement.
+
+Médianes juste avant l'énergie d'abord et le regroupement par rentabilité, puis après :
+
+| Profil | Graine 1 | Graine 2 |
+|---|---|---|
+| Raideur | 875 k → 1,02 M | 1,46 M → 1,39 M |
+| Fleeter | 439 k → 447 k | 524 k → 453 k |
+| Mineur | 361 k → 487 k | 544 k → 453 k |
+| Tortue | 465 k → 380 k | 459 k → 440 k |
+
+Les écarts changent de sens d'une graine à l'autre, sauf chez les tortues, en baisse sur les deux (moyenne −8 à −10 %, production −4 %). Le pillage total monte de 7 à 10 % : en attendant leur centrale, les pacifiques gardent plus de stock, et les fleeters pillent 17 à 25 % de plus.
+
+Juste avant la baisse de l'hydrogène, du mana et de l'uranium, sur la même graine : médianes raideur 1,57 M, mineur 436 k, fleeter 416 k, tortue 390 k. Le pillage des raideurs baisse d'un quart, en valeur : il y a moins de ces ressources chères à prendre. Leur moyenne ne baisse que de 6 %, donc la chute de leur médiane tient en partie au hasard d'une seule graine.
+
+Avec les abandons d'avant (deux fois plus fréquents) : médianes raideur 877 k, fleeter 342 k, mineur 284 k, tortue 254 k ; 474 abandons et 30 % d'inactifs.
+
+Les bots emmènent des troupes et des techno-prêtres en raid. Les techno-prêtres avaient fait monter le mana à 6,75 crédits (3,2 avant eux).
+
+Choix des colonies (`node outils/gisements.ts`), avant → après l'ouverture des positions 1 à 15 :
+- colonies sur un gisement : 39 % → 58 % (mana 22 % → 32 %, uranium 17 % → 28 %) ;
+- gisements occupés en positions 1 à 3 : 0 → 56 % ; en 14 et 15 : 0 → 82 %. Sans gisement, ces positions restent vides ;
+- prix de référence au jour 90 : mana 6,75 → 2,40, uranium 8,25 → 2,86, métal 1,91 → 1,08, mais cristal 1,14 → 3,42.
+
+Médianes, avec la composition du profil pour tous puis avec les compositions personnelles :
+
+| Profil | Graine 1 | Graine 2 |
+|---|---|---|
+| Raideur | 903 k → 974 k | 808 k → 1,24 M |
+| Fleeter | 494 k → 287 k | 413 k → 511 k |
+| Mineur | 270 k → 314 k | 322 k → 323 k |
+| Tortue | 376 k → 319 k | 329 k → 495 k |
+
+Aucun profil n'y perd de façon systématique : les écarts changent de sens d'une graine à l'autre.
+
+Puis avec les troupes en raid :
+
+| Profil | Graine 1 | Graine 2 |
+|---|---|---|
+| Raideur | 974 k → 734 k | 1,24 M → 972 k |
+| Fleeter | 287 k → 266 k | 511 k → 603 k |
+| Mineur | 314 k → 288 k | 323 k → 429 k |
+| Tortue | 319 k → 259 k | 495 k → 370 k |
+
+La médiane des raideurs baisse d'environ un quart sur les deux graines, sans qu'ils perdent leur place en tête. Les tortues baissent aussi sur les deux, alors qu'elles sont moins pillées et perdent moins d'unités : c'est sans doute du bruit (leur nombre change d'une partie à l'autre avec les remplaçants).
+
+Sans plafond de stockage, une planète inactive accumule sans fin : le pillage rapporte environ 30 % de plus qu'avec les silos (30 jours à ×4), surtout aux raideurs.
+
+Énergie : avec la ferme et le comptoir, les producteurs consomment 58 unités d'énergie par unité de niveau, pour 22 produites par la centrale solaire. À 22, l'énergie absorbait 58 % des investissements en bâtiments des bots au jour 30 (×8). La centrale solaire est passée à 30 : 42 % au jour 30, 16 % de planètes légèrement en déficit au lieu de 26 %, et environ +30 % de points moyens.
+
+Hydrogène, mana et uranium (24 novembre 2026) : ils s'accumulaient. Au jour 90 à ×8, les bots actifs en avaient 12 à 16 jours de production en stock, contre 2 à 3 pour le métal et le cristal, et leur prix restait au plancher de la bourse (0,3 × la valeur de base). Or les coûts des unités les comptent à leur valeur de base : 3, 8 et 6 fois le métal. Deux corrections :
+- l'intérêt de l'hydrogène baisse quand le stock dépasse deux jours de production de la planète, comme celui des autres ressources : les bots cessent d'empiler les extracteurs. Sa production au jour 90 baisse de 44 % ;
+- la production de base passe de 11 à 9,5 pour l'extracteur d'hydrogène, de 6 à 4,5 pour le puits de mana, et de 9 à 7 pour la mine d'uranium.
+
+Début de partie (25 novembre 2026) : on attendait toujours le métal. Sur le parcours d'un joueur qui monte ses mines (centrales solaires au besoin), la file de bâtiments restait vide 86 % du temps, et c'était le métal qui manquait à chaque fois. La production sans bâtiment passe de 30 à 90 pour le métal et de 15 à 45 pour le cristal, sur chaque planète. À ×8, la mine de métal 10 arrive en 3,1 h au lieu de 3,5 h, la 14 en 8,3 h au lieu de 8,9 h, et le premier colonisateur en 15,9 h au lieu de 16,4 h. Plus tard, l'écart devient négligeable, environ 1 % de la production d'une planète développée.
+
+Le coût de la mine de métal croît aussi moins vite : facteur 1,48 au lieu de 1,5 par niveau. Au début, le gain est modeste : la mine 10 arrive en 2,9 h au lieu de 3,1 h, la 14 en 7,6 h au lieu de 8,3 h. L'écart se cumule ensuite : le niveau 20 coûte 23 % de moins, le niveau 30 32 % de moins.
+
+A/B sur 180 jours (400 bots, ×8, graines 1 et 2, avec les bots qui remplissent leur file), prix du métal rapporté à sa valeur de base aux jours 30, 90 et 180 :
+
+| Facteur | Jour 30 | Jour 90 | Jour 180 | Stock de métal au jour 180 |
+|---|---|---|---|---|
+| 1,46 | 1,25 – 1,49 | 0,78 – 0,91 | 0,30 – 0,33 (plancher) | 16 jours de production |
+| 1,48 (retenu) | 1,80 – 2,10 | 1,09 – 1,35 | 0,74 – 0,94 | 7 à 8 jours |
+| 1,5 | 2,18 – 2,50 | 1,30 – 1,46 | 0,93 – 1,66 | 5 jours |
+
+À 1,5, les médianes des mineurs et des tortues au jour 180 sont 15 à 50 % plus basses qu'à 1,48. À 1,48, le cristal devient la ressource la plus chère (1,7 à 2,1 × au jour 180).
+
+Au jour 90 (deux graines), les stocks tombent à 7 à 8 jours pour l'hydrogène, 7 à 10 pour le mana, 8 à 10 pour l'uranium. Le mana est plus tendu en début de partie (1,8 à 3,6 × sa valeur au jour 30). Les prix de fin de partie restent bas (0,3 à 0,7 ×), à cause du fonctionnement de la bourse : le moindre surplus durable fait glisser le prix jusqu'au plancher, la moindre pénurie le fait flamber, et rien ne le ramenait vers la valeur de base. Trois freins y remédient depuis (« Retour vers la valeur de base », dans la bourse). Le métal et le cristal font de même : le cristal passe de 3,6 à 0,45 entre les jours 50 et 90 d'une même partie. Le stock en jours de production mesure mieux la rareté que le prix.
+
+## Joueur humain
+
+Le joueur passe par les mêmes commandes que les bots, plus quelques-unes dont les bots n'ont pas l'usage : `rappelerFlotte`, `annulerBatiment` et `annulerOrdre`. Il reçoit aussi des messages, que les bots ne reçoivent pas pour ne pas alourdir la sauvegarde :
+- rapports de combat (unités avant et après, magie, piratage, munitions, dômes, butin, débris) ;
+- rapports de frappe de missiles, subie ou lancée ;
+- rapports d'espionnage, et alertes quand il est espionné ;
+- résultats de colonisation ;
+- bourse : ordres exécutés ou expirés ;
+- réseaux de corruption : installation, rafles, désertions faute de solde.
+
+L'interface ([client/](../client/)) passe par le serveur ([serveur/](../serveur/)), qui fait avancer ce moteur en temps réel.
+
+## Pas encore fait
+
+- Lunes, alliances, détection des sondes.
+- Authentification, avant d'ouvrir le serveur au réseau.

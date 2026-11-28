@@ -1,0 +1,25 @@
+{
+  "name": "jeu",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "moteur",
+    "serveur",
+    "client"
+  ],
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "dev": "node serveur/src/main.ts --dev",
+    "build": "npm run build -w client",
+    "start": "node serveur/src/main.ts",
+    "test": "npm test -w moteur",
+    "simuler": "npm run simuler -w moteur --",
+    "verifier": "tsc --noEmit -p moteur && tsc --noEmit -p serveur && tsc --noEmit -p client && tsc --noEmit -p outils"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,11 @@
+[
+  { "ecran": { "largeur": 1440, "hauteur": 900, "mobile": false }, "aller": "http://localhost:8090/", "attente": 9000 },
+  { "js": "[...document.querySelectorAll('.nav-bouton')].find(b => b.textContent.includes('Chantier')).click()", "attente": 300, "capture": "c1-chantier.png" },
+  { "js": "[...document.querySelectorAll('.onglets button')].find(b => b.textContent.includes('Caserne')).click()", "attente": 300, "capture": "c2-caserne.png" },
+  { "js": "[...document.querySelectorAll('.onglets button')].find(b => b.textContent.includes('Tour')).click()", "attente": 300, "capture": "c3-arcanes.png" },
+  { "js": "[...document.querySelectorAll('.nav-bouton')].find(b => b.textContent.includes('Bâtiments')).click()", "attente": 300 },
+  { "js": "[...document.querySelectorAll('.onglets button')].find(b => b.textContent.includes('Support')).click()", "attente": 300 },
+  { "js": "document.querySelector('.panneau-corps').scrollTop = 99999", "attente": 300, "capture": "c4-support-dome.png" },
+  { "js": "[...document.querySelectorAll('.nav-bouton')].find(b => b.textContent.includes('Recherche')).click()", "attente": 300 },
+  { "js": "document.querySelector('.panneau-corps').scrollTop = 700", "attente": 300, "capture": "c5-recherche.png" }
+]

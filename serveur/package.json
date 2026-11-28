@@ -1,0 +1,10 @@
+{
+  "name": "serveur",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Serveur de jeu : fait vivre le monde en temps réel et sert l'interface.",
+  "type": "module",
+  "scripts": {
+    "verifier": "tsc --noEmit"
+  }
+}

@@ -1,0 +1,4 @@
+{
+  "extends": "../moteur/tsconfig.json",
+  "include": ["src"]
+}

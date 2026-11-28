@@ -1,0 +1,581 @@
+/**
+ * Structures de données du monde.
+ *
+ * Tout est en objets simples (sérialisables, sauf les `Map` et les générateurs
+ * aléatoires, qui auront leur propre format de sauvegarde). Les identifiants de
+ * joueurs et de planètes sont leurs index dans `Monde.joueurs` / `Monde.planetes`.
+ */
+import type { Rng } from './aleatoire.ts';
+import type { FileEvenements } from './fileEvenements.ts';
+import type { IdAgent, IdBatiment, IdDefense, IdEchangeable, IdMissile, IdRecherche, IdUnite, IdVaisseau, Res } from './contenu.ts';
+import type { IdProfil } from './bots/profils.ts';
+
+export interface Coord {
+  g: number;
+  s: number;
+  p: number;
+}
+
+export type Vaisseaux = Partial<Record<IdVaisseau, number>>;
+export type Defenses = Partial<Record<IdDefense, number>>;
+export type Agents = Partial<Record<IdAgent, number>>;
+export type Missiles = Partial<Record<IdMissile, number>>;
+
+/** Lot d'unités en production. Seul le `debut` du premier lot de la file compte. */
+export interface LotChantier {
+  unite: IdUnite | IdAgent | IdMissile;
+  estDefense: boolean;
+  estAgent?: boolean;
+  estMissile?: boolean;
+  restant: number;
+  /** File des arcanes : durée avec un seul maître (N maîtres vont N fois plus vite). */
+  dureeUnitaire: number;
+  /** Date de début de l'unité en cours de fabrication (inutilisée dans la file des arcanes). */
+  debut: number;
+  /** File des arcanes : travail déjà fait sur l'unité en cours, en secondes × maîtres. */
+  progres?: number;
+}
+
+export interface Planete {
+  id: number;
+  proprietaire: number;
+  nom: string;
+  coord: Coord;
+  temperature: number;
+  /** Stock à la date `derniereMaj` (calcul paresseux, voir economie.ts). */
+  stock: Res;
+  derniereMaj: number;
+  /**
+   * Cache : production par seconde (l'hydrogène peut être négatif si la
+   * centrale à fusion en brûle plus qu'il n'en est extrait) et énergie.
+   * Recalculés quand les bâtiments changent.
+   */
+  prodParSec: Res;
+  /**
+   * Débit quand le réacteur à fission a vidé le stock d'uranium : il tourne
+   * alors au rythme de l'uranium extrait sur place. Absent si l'uranium ne
+   * manque jamais (pas de réacteur, ou extraction suffisante).
+   */
+  prodSansUranium?: Res;
+  energie: { production: number; consommation: number };
+  /** Richesse des gisements rares (0 = aucun) : multiplie la production du puits ou de la mine. */
+  gisements: Gisements;
+  batiments: Record<IdBatiment, number>;
+  /**
+   * Vaisseaux, troupes et unités magiques en position : ils défendent la
+   * planète, et peuvent être détruits, envoûtés ou frappés par des missiles.
+   */
+  vaisseaux: Vaisseaux;
+  /** Les mêmes, à l'abri (hangar, bunker) : intouchables, mais ils ne défendent pas. */
+  abri: Vaisseaux;
+  /** Les unités qui arrivent (production, retour de flotte) vont à l'abri plutôt qu'en position. */
+  abriParDefaut: boolean;
+  defenses: Defenses;
+  /** Missiles stockés dans le silo. */
+  missiles: Missiles;
+  /** Bouclier anti-nucléaire à la date `t` (il se recharge avec le temps, voir FRAPPES). */
+  bouclierNucleaire: { valeur: number; t: number };
+  /** Agents (hackers) : ils restent sur la planète et ne combattent pas. */
+  agents: Agents;
+  construction: { batiment: IdBatiment; niveau: number; fin: number } | null;
+  /**
+   * Bâtiments à construire ensuite (10 au plus avec celui en cours). Chacun est
+   * payé à son démarrage ; faute de ressources, la tête de file attend.
+   */
+  fileBatiments: IdBatiment[];
+  /** Date de la prochaine tentative de démarrage de la file (tête en attente de ressources). */
+  repriseFile: number | null;
+  /** File du chantier spatial (vaisseaux, défenses). */
+  chantier: LotChantier[];
+  /** File de la caserne et de la tour des arcanes (troupes, maîtres magiciens). */
+  caserne: LotChantier[];
+  /**
+   * Lanceurs de sorts formés par les maîtres magiciens en position : la file
+   * avance au rythme du nombre de maîtres, et s'arrête s'il n'y en a plus.
+   */
+  fileArcanes: LotChantier[];
+  /** File du centre d'espionnage (agents). */
+  fileEspionnage: LotChantier[];
+  /** File du silo (missiles), séparée du chantier : la fabrication est longue. */
+  fileSilo: LotChantier[];
+  /**
+   * Planète disparue (son propriétaire, inactif, a été retiré de l'univers).
+   * L'emplacement du tableau est vide en attendant d'être réutilisé par une
+   * nouvelle planète (voir `planetesLibres`).
+   */
+  detruite?: boolean;
+  /** Réseaux de corruption adverses installés sur la planète (ids). */
+  infiltres: number[];
+  /** Part de la production détournée par ces réseaux (affichée au propriétaire, sans leurs auteurs). */
+  fuite: number;
+  /** Date de la prochaine rafle du contre-espionnage (null s'il n'y a aucun réseau infiltré). */
+  prochaineRafle: number | null;
+}
+
+/**
+ * Réseau de corruption : des espions envoyés sur une planète adverse. En route
+ * jusqu'à `arrivee`, puis actifs, jusqu'à leur rappel (`retour` fixé) ou leur
+ * capture.
+ */
+export interface Reseau {
+  id: number;
+  proprietaire: number;
+  /** Planète d'envoi : elle paie, reçoit le butin et accueille les espions au retour. */
+  origine: number;
+  cible: number;
+  espions: number;
+  depart: number;
+  arrivee: number;
+  /** Date de retour sur la planète d'origine, une fois rappelé (null sinon). */
+  retour: number | null;
+  /** Détournement compté jusqu'à cette date. */
+  derniereMaj: number;
+  /** Cumuls : ressources livrées, pots-de-vin payés, espions perdus. */
+  butin: Res;
+  potsDeVin: number;
+  pertes: number;
+}
+
+export interface Gisements {
+  mana: number;
+  uranium: number;
+}
+
+/** `frappe` : une salve de missiles (pas de vaisseaux, pas de retour, pas de créneau de flotte). */
+export type Mission = 'transport' | 'stationnement' | 'espionnage' | 'attaque' | 'colonisation' | 'recyclage' | 'frappe';
+
+export interface Flotte {
+  id: number;
+  proprietaire: number;
+  mission: Mission;
+  /** Planète de départ (et de retour). */
+  origine: number;
+  cible: Coord;
+  vaisseaux: Vaisseaux;
+  cargaison: Res;
+  /** Uranium chargé en munitions (attaque) : consommé au combat, rendu au retour sinon. */
+  munitions?: number;
+  /** Missiles d'une frappe. */
+  missiles?: Missiles;
+  depart: number;
+  arrivee: number;
+  retour: number;
+  enRetour: boolean;
+}
+
+export interface Rapport {
+  t: number;
+  planete: number;
+  proprietaire: number;
+  /**
+   * Niveau de détail : ressources ≥ 1, flotte ≥ 2, défenses, agents, missiles
+   * et bouclier anti-nucléaire ≥ 3, bâtiments ≥ 5, recherches ≥ 7 (`REGLES.detailRapport`).
+   */
+  detail: number;
+  ressources: Res;
+  vaisseaux?: Vaisseaux;
+  /** Unités à l'abri (même niveau de détail que la flotte). */
+  abri?: Vaisseaux;
+  defenses?: Defenses;
+  agents?: Agents;
+  /** Missiles en stock et bouclier anti-nucléaire au moment du rapport (même niveau de détail que les défenses). */
+  missiles?: Missiles;
+  bouclierNucleaire?: { valeur: number; max: number };
+  /** Absorption par round des dômes de bouclier (même niveau de détail que les défenses), s'il y en a. */
+  dome?: number;
+  batiments?: Record<IdBatiment, number>;
+  recherches?: Record<IdRecherche, number>;
+  /** Rapport laissé par un combat : l'attaquant a vu ce qui reste (de quoi lancer une deuxième vague). */
+  combat?: boolean;
+  /** Déjà utilisé pour lancer une attaque. */
+  exploite?: boolean;
+}
+
+/** État propre à un bot : personnalité, emploi du temps, mémoire. */
+export interface EtatBot {
+  profil: IdProfil;
+  /** 0 → joue mal et au hasard, 1 → joue de façon optimale et régulière. */
+  competence: number;
+  rng: Rng;
+  /** Décalage horaire par rapport au joueur (s). */
+  decalage: number;
+  /** Heure locale du coucher (0–24) et durée du sommeil (h). */
+  coucher: number;
+  dureeSommeil: number;
+  sessionsParJour: number;
+  finSession: number;
+  /** Date à laquelle le bot a arrêté de jouer (null tant qu'il joue). */
+  abandon: number | null;
+  inactif: boolean;
+  /**
+   * Pertes subies récemment (pillage, unités détruites), en valeur, à la date
+   * `majPertes` : elles s'effacent de moitié tous les 3 jours. Un bot qui perd
+   * gros par rapport à sa production se décourage (voir bots/cycle.ts).
+   */
+  pertesRecentes: number;
+  majPertes: number;
+  /** Dernière fois que le bot s'est demandé s'il continuait. */
+  derniereEvaluation: number;
+  derniereAttaqueSubie: number | null;
+  /** Clés de coordonnées des champs de débris repérés. */
+  debrisConnus: number[];
+  /** Pas de nouvelle colonisation avant cette date (un colonisateur est en route). */
+  colonisationJusqua: number;
+  /** Plus grand nombre de hackers vu chez un attaquant (rapports de combat subis). */
+  hackersHostiles: number;
+  /** Ses meilleures cibles : pillées avec profit, il les sonde de nouveau une fois remplies (voir `espionner`). */
+  fermes: Ferme[];
+  /** Bâtiments mis en file avant une longue absence : ceux qui n'ont pas démarré sont retirés au réveil. */
+  fileAbsence: { planete: number; batiment: IdBatiment }[];
+  /** Espionnages subis récemment (la dernière sonde par planète) : une attaque peut suivre. */
+  espionnagesSubis: { planete: number; espion: number; t: number }[];
+}
+
+/**
+ * Une cible pillée avec profit : date du dernier raid (ou de la dernière sonde), butin attendu,
+ * production estimée (valeur par heure, 0 si inconnue), sondes envoyées depuis le dernier raid.
+ */
+export interface Ferme {
+  planete: number;
+  proprietaire: number;
+  t: number;
+  butin: number;
+  production: number;
+  vaines: number;
+}
+
+export interface Joueur {
+  id: number;
+  nom: string;
+  estBot: boolean;
+  arrivee: number;
+  planetes: number[];
+  /**
+   * Trésor : les crédits sont communs à toutes ses planètes. Chacune produit
+   * les siens dans son stock, versés ici à chaque lecture (voir `tresor`).
+   */
+  credits: number;
+  recherches: Record<IdRecherche, number>;
+  recherche: { id: IdRecherche; niveau: number; fin: number; planete: number } | null;
+  flottesEnVol: number;
+  /** Ses réseaux de corruption (ids), en route, actifs ou sur le retour. */
+  reseaux: number[];
+  /** Date de la prochaine solde des espions (null s'il n'en a aucun). */
+  prochainePaie: number | null;
+  /** Points des bâtiments et recherches terminés (coût total / 1000). */
+  pointsInvestis: number;
+  /** Rapports d'espionnage, par planète cible. */
+  rapports: Map<number, Rapport>;
+  bilan: BilanJoueur;
+  /** Messages reçus, du plus récent au plus ancien (joueur humain uniquement). */
+  messages: Message[];
+  bot: EtatBot | null;
+  /** Retiré de l'univers (inactif depuis trop longtemps) : ses planètes ont disparu. */
+  supprime?: boolean;
+}
+
+// ── Messages (joueur humain) ────────────────────────────────────────────────
+
+export interface UnitesCombat {
+  unite: IdUnite;
+  avant: number;
+  apres: number;
+  /** Unités gagnées par envoûtement pendant ce combat. */
+  converti?: boolean;
+}
+
+export type Camp = 'attaquant' | 'defenseur';
+
+/** Ce qu'ont fait les sorts : avant le premier round, puis pendant les rounds (martyre, sorts de combat). */
+export interface JournalMagie {
+  /** Dégâts magiques infligés par les mages offensifs de chaque camp, tous rounds confondus (absent sans eux). */
+  degatsMagiques?: Record<Camp, number>;
+  /** Bouclier ajouté par l'égide à chaque unité du camp au premier round (absent sans mage défensif). */
+  egide?: Record<Camp, number>;
+  /** Dégâts arrêtés par l'égide de chaque camp, tous rounds confondus. */
+  absorbeEgide?: Record<Camp, number>;
+  /** Multiplicateur d'attaque des invocateurs de chaque camp au premier round (0 sans invocateur ; absent si aucun camp n'en a). */
+  invocation?: Record<Camp, number>;
+  /** Envoûtements annulés par les exorcistes de chaque camp. */
+  exorcismes: Record<Camp, number>;
+  /** Mages kamikazes de chaque camp bloqués par les exorcistes adverses (absent des anciens rapports). */
+  kamikazesExorcises?: Record<Camp, number>;
+  /** Unités passées dans le camp `vers`. */
+  conversions: { unite: IdUnite; nb: number; vers: Camp }[];
+  /** Unités détruites par les kamikazes du camp `par`. */
+  kamikazes: { unite: IdUnite; nb: number; par: Camp }[];
+  /** Unités emportées par les techno-prêtres du camp `par` en tombant, tous rounds confondus (absent sans techno-prêtre tué). */
+  martyrs?: { unite: IdUnite; nb: number; par: Camp }[];
+}
+
+export interface MessageCombat {
+  type: 'combat';
+  role: Camp;
+  coord: Coord;
+  planete: string;
+  attaquant: string;
+  defenseur: string;
+  vainqueur: Camp | 'nul';
+  rounds: number;
+  unitesAttaquant: UnitesCombat[];
+  /** Effectifs à la fin du combat (avant la remise en état des défenses). */
+  unitesDefenseur: UnitesCombat[];
+  /** Défenses détruites puis remises en état après le combat. */
+  reparees?: Partial<Record<IdDefense, number>>;
+  butin: Res;
+  debris: Res;
+  magie?: JournalMagie;
+  /** Présent dès qu'un des deux camps a des hackers. */
+  piratage?: Piratage;
+  /** Uranium brûlé en munitions par chaque camp, et bonus d'attaque obtenu. */
+  munitions?: Record<Camp, { uranium: number; bonus: number }>;
+  /** Dégâts arrêtés par les dômes de bouclier du défenseur, tous rounds confondus. */
+  dome?: number;
+}
+
+/** Duel de hackers d'une attaque : crédits virés de la cible vers la planète de départ. */
+export interface Piratage {
+  hackersAttaquant: number;
+  hackersDefenseur: number;
+  credits: number;
+}
+
+export interface MessageEspionnage {
+  type: 'espionnage';
+  coord: Coord;
+  planete: string;
+  cible: string;
+  /** null : sondes surclassées, aucun renseignement. */
+  rapport: Rapport | null;
+}
+
+export interface MessageEspionnageSubi {
+  type: 'espionnageSubi';
+  coord: Coord;
+  planete: string;
+  espion: string;
+  origine: Coord;
+}
+
+export interface MessageInfo {
+  type: 'info';
+  titre: string;
+  texte: string;
+}
+
+export interface MessageFrappe {
+  type: 'frappe';
+  role: Camp;
+  coord: Coord;
+  planete: string;
+  attaquant: string;
+  defenseur: string;
+  /** Missiles tirés et missiles arrêtés par le bouclier anti-nucléaire, par type. */
+  tires: Missiles;
+  arretes: Missiles;
+  bouclierAvant: number;
+  bouclierApres: number;
+  /** Unités de la cible avant et après (défenses comprises). */
+  unites: UnitesCombat[];
+  /** Missiles de la cible détruits dans son silo (contre-batterie). */
+  missilesDetruits?: Missiles;
+}
+
+export type ContenuMessage = MessageCombat | MessageEspionnage | MessageEspionnageSubi | MessageInfo | MessageFrappe;
+export type Message = ContenuMessage & { id: number; t: number; lu: boolean };
+
+/** Bilan militaire cumulé (valeurs pondérées par VALEUR). */
+export interface BilanJoueur {
+  raids: number;
+  raidsSubis: number;
+  pille: number;
+  pillageSubi: number;
+  /** Crédits gagnés et perdus par piratage. */
+  pirate: number;
+  pirateSubi: number;
+  pertes: number;
+  /** Valeur détournée par corruption, et subie. */
+  corrompu: number;
+  corruptionSubie: number;
+}
+
+export type Evenement =
+  | { t: number; type: 'arriveeJoueur'; joueur: number }
+  | { t: number; type: 'reveilBot'; joueur: number }
+  | { t: number; type: 'finBatiment'; planete: number }
+  | { t: number; type: 'repriseFile'; planete: number }
+  | { t: number; type: 'finRecherche'; joueur: number }
+  | { t: number; type: 'arriveeFlotte'; flotte: number }
+  | { t: number; type: 'retourFlotte'; flotte: number }
+  | { t: number; type: 'arriveeReseau'; reseau: number }
+  | { t: number; type: 'retourReseau'; reseau: number }
+  | { t: number; type: 'rafle'; planete: number }
+  | { t: number; type: 'paie'; joueur: number }
+  | { t: number; type: 'suppressionJoueur'; joueur: number };
+
+export interface ConfigMonde {
+  graine: number;
+  galaxies: number;
+  systemes: number;
+  positions: number;
+  /** Multiplicateurs de vitesse de l'économie (production, constructions) et des flottes. */
+  vitesseEco: number;
+  vitesseFlotte: number;
+  nbBots: number;
+  /** Les bots arrivent progressivement pendant ce nombre de jours. */
+  etalementArriveesJours: number;
+  avecJoueur: boolean;
+  /**
+   * Heure locale (0 à 24) à la création de l'univers : les bots dorment la nuit
+   * de l'heure réelle. Absente (simulations), l'univers commence à minuit.
+   */
+  heureDepart?: number;
+}
+
+export interface Stats {
+  evenements: number;
+  pensees: number;
+  batiments: number;
+  recherches: number;
+  flottes: number;
+  espionnages: number;
+  combats: number;
+  colonisations: number;
+  /** Valeur pillée (pondérée par VALEUR). */
+  pillage: number;
+  /** Crédits virés par piratage. */
+  piratage: number;
+  recyclage: number;
+  transactions: number;
+  conversions: number;
+  /** Frappes de missiles. */
+  frappes: number;
+  /** Valeur détournée par corruption, pots-de-vin et soldes payés, espions pris par les rafles et déserteurs. */
+  corruption: number;
+  potsDeVin: number;
+  soldes: number;
+  espionsPris: number;
+  deserteurs: number;
+  /** Bots qui ont abandonné, et joueurs retirés de l'univers. */
+  abandons: number;
+  suppressions: number;
+  /** Attaques dont la flotte emportait des troupes au sol (ni mages ni maîtres), et nombre de ces troupes. */
+  raidsAvecTroupes: number;
+  troupesEngagees: number;
+  /** Unités emportées par les techno-prêtres en tombant. */
+  martyrs: number;
+  /** Colonies fondées sur une position à gisement (mana ou uranium). */
+  colonisationsGisement: number;
+  /**
+   * Missiles tirés et leur valeur, missiles arrêtés par les boucliers anti-nucléaires,
+   * valeur détruite par ceux qui passent (défenses, unités en position, missiles du silo).
+   */
+  missilesTires: number;
+  valeurMissilesTires: number;
+  missilesArretes: number;
+  valeurDetruiteParMissiles: number;
+  /**
+   * Magie : combats où au moins un sort a été lancé, valeur des unités envoûtées (leur nombre : `conversions`),
+   * unités tuées par les kamikazes, sorts annulés par les exorcistes (et, avant le 27/11/2026, repoussés par les Sceaux de protection).
+   */
+  combatsMagiques: number;
+  valeurConvertie: number;
+  tuesParKamikazes: number;
+  sortsAnnules: number;
+  /** Sorts de combat : dégâts des mages offensifs (après dômes et égide adverse), dégâts arrêtés par l'égide. */
+  degatsMagiques: number;
+  absorbeEgide: number;
+  /** Bourse, par ressource : quantités échangées, crédits payés, commissions retirées de la circulation. */
+  echanges: Record<IdEchangeable, { quantite: number; credits: number }>;
+  commissions: number;
+  /**
+   * Flottes des bots : rassemblées sur leur base des raids, envoyées en renfort d'une planète
+   * attaquée, attaques rappelées pour la défendre, sondages en riposte (sur l'origine d'une
+   * attaque reçue) et juste après une frappe de missiles, recycleurs partis derrière une
+   * attaque, attaques dont les débris attendus valaient plus que le butin (chasse aux flottes).
+   */
+  rassemblements: number;
+  renforts: number;
+  rappels: number;
+  ripostes: number;
+  sondagesApresFrappe: number;
+  recyclagesSuivis: number;
+  chasses: number;
+  /**
+   * Raids des bots : deuxièmes vagues (d'après le rapport du combat précédent), raids avec une
+   * partie de la flotte seulement, sondes vers une ferme connue, raids remis faute d'hydrogène ;
+   * bâtiments mis en file avant une longue absence, et ceux qui ont démarré pendant ; planètes
+   * dont la flotte reste à l'abri après un espionnage subi.
+   */
+  deuxiemesVagues: number;
+  raidsPartages: number;
+  fermesSondees: number;
+  raidsSansCarburant: number;
+  fileAvantAbsence: number;
+  fileDemarree: number;
+  alertesEspionnage: number;
+  /** Bâtiments que les bots ont mis en file (ou lancés) au-delà du premier de leur réveil, payables d'avance. */
+  fileRemplie: number;
+}
+
+export interface Monde {
+  config: ConfigMonde;
+  /** Date courante de la simulation (s depuis la création de l'univers). */
+  t: number;
+  rng: Rng;
+  file: FileEvenements<Evenement>;
+  joueurs: Joueur[];
+  /** Indexé par id de planète ; les planètes disparues y restent, marquées `detruite`. */
+  planetes: Planete[];
+  /** Ids de planètes disparues, réutilisés (dans l'ordre) par les prochaines planètes créées. */
+  planetesLibres: number[];
+  flottes: Map<number, Flotte>;
+  reseaux: Map<number, Reseau>;
+  prochainIdReseau: number;
+  /** Clé de coordonnées → id de planète. */
+  occupation: Map<number, number>;
+  /** Clé de système → ids des planètes du système. */
+  systemes: Map<number, number[]>;
+  /** Clé de coordonnées → champ de débris. */
+  debris: Map<number, Res>;
+  prochainIdFlotte: number;
+  prochainIdMessage: number;
+  bourse: Bourse;
+  stats: Stats;
+}
+
+// ── Bourse ──────────────────────────────────────────────────────────────────
+
+/**
+ * Ordre à la bourse, avec séquestre : une vente a déjà retiré la marchandise de
+ * sa planète, un achat a déjà retiré les crédits (quantité × prix maximal).
+ */
+export interface Ordre {
+  id: number;
+  joueur: number;
+  /** Planète qui fournit le séquestre et reçoit le résultat. */
+  planete: number;
+  sens: 'vente' | 'achat';
+  ressource: IdEchangeable;
+  /** Quantité restant à exécuter. */
+  quantite: number;
+  /** Prix unitaire en crédits (minimum pour une vente, maximum pour un achat). */
+  prix: number;
+  t: number;
+  expire: number;
+}
+
+export interface Transaction {
+  t: number;
+  quantite: number;
+  prix: number;
+}
+
+export interface Bourse {
+  ordres: Ordre[];
+  prochainId: number;
+  /** Prix de référence (moyenne glissante des transactions), par ressource. */
+  reference: Record<IdEchangeable, number>;
+  /** Dernières transactions, par ressource (les plus récentes d'abord). */
+  historique: Record<IdEchangeable, Transaction[]>;
+}

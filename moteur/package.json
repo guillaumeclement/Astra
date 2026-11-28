@@ -1,0 +1,15 @@
+{
+  "name": "moteur",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Moteur de simulation d'un jeu de stratégie spatiale solo peuplé de bots.",
+  "type": "module",
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "simuler": "node src/headless.ts",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "verifier": "tsc --noEmit"
+  }
+}
