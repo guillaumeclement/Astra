@@ -21,6 +21,7 @@ Dans PowerShell, Windows bloque par défaut les scripts comme `npm`. Il suffit a
 - **Absences :** l'univers continue de vivre quand le serveur est éteint. Au redémarrage, le temps écoulé est rattrapé en quelques secondes, et les bots ont joué pendant ce temps.
 - **Avance rapide :** le bouton ⏩ en haut à droite fait vivre d'un coup à l'univers le nombre d'heures choisi (une semaine au plus), comme si la partie avait commencé plus tôt. Les nuits des bots restent calées sur l'heure réelle. Le pourcentage remplace le bouton pendant le calcul, et les ordres sont refusés jusqu'à la fin. Avec 2 000 bots à ×8, comptez de quelques secondes par jour de jeu en tout début de partie à environ une minute par jour quelques jours plus tard.
 - **Simulateur de combat :** bouton « Simuler » d'un rapport d'espionnage, ou « Simulateur » dans Flottes. Il préremplit la cible depuis le rapport et vos technologies, refait le calcul à chaque modification avec les règles d'une vraie attaque, et le bouton « Envoyer cette flotte » ouvre l'envoi avec la flotte choisie.
+- **Reliques :** sept reliques, une par ressource, donnent +25 % de production de leur ressource à toutes les planètes de leur détenteur (+50 % sur tout pour qui les a toutes). Gagner un combat sur la planète qui en porte une la prend. L'onglet « Reliques » du classement montre où elles sont.
 - **Sauvegarde :** la partie est enregistrée toutes les minutes dans `serveur/donnees/partie.json`.
 
 ### Options de lancement

@@ -4,6 +4,7 @@ import { combattre, groupesCombat, niveauxMagie, salve, type GroupeApresCombat }
 import {
   absorberMissiles,
   absorptionDome,
+  ajouterDebrisDe,
   ajouterUnites,
   bouclierNucleaireA,
   bouclierNucleaireMax,
@@ -15,6 +16,7 @@ import {
   entrees,
   hackersDe,
   mettreAJour,
+  multiplier,
   nbUnites,
   pillable,
   total,
@@ -24,6 +26,7 @@ import {
 } from './economie.ts';
 import { cleCoord, creerPlanete, envoyerMessage, maxPlanetes, planeteEn, planifier } from './monde.ts';
 import { noterPertes } from './bots/cycle.ts';
+import { prendreReliques } from './reliques.ts';
 import type { Agents, Coord, Flotte, Joueur, Missiles, Monde, Piratage, Planete, Rapport, UnitesCombat } from './types.ts';
 
 export function traiterArrivee(m: Monde, f: Flotte): void {
@@ -235,6 +238,10 @@ function attaquer(m: Monde, f: Flotte, cible: Planete): void {
     jd.bot?.debrisConnus.push(cle);
   }
   const butin = r.vainqueur === 'attaquant' ? piller(f, cible, ja.recherches.soutes) : res();
+  // Gagner sur la planète qui porte une relique la fait passer aussitôt à l'attaquant, sur sa planète de départ.
+  const depart = m.planetes[f.origine];
+  const arrivee = !depart.detruite && depart.proprietaire === ja.id ? depart : m.planetes[ja.planetes[0]];
+  const reliques = r.vainqueur === 'attaquant' && arrivee ? prendreReliques(m, cible, arrivee) : [];
   m.stats.pillage += valeur(butin);
   ja.bilan.pille += valeur(butin);
   jd.bilan.pillageSubi += valeur(butin);
@@ -261,6 +268,7 @@ function attaquer(m: Monde, f: Flotte, cible: Planete): void {
     ...(piratage ? { piratage } : {}),
     ...(munitions.attaquant.uranium + munitions.defenseur.uranium > 0 ? { munitions } : {}),
     ...(r.absorbeDome > 0 ? { dome: Math.round(r.absorbeDome) } : {}),
+    ...(reliques.length > 0 ? { reliques } : {}),
   };
   envoyerMessage(m, ja, { ...rapport, role: 'attaquant' });
   envoyerMessage(m, jd, { ...rapport, role: 'defenseur' });
@@ -294,9 +302,7 @@ function ajouterDebris(debris: ReturnType<typeof res>, g: GroupeApresCombat): vo
   if (g.estDefense) return;
   const perdus = g.initial - g.nb - g.perduesParMagie;
   if (perdus <= 0) return;
-  const cout = VAISSEAUX[g.unite as IdVaisseau].cout;
-  debris.metal += perdus * cout.metal * REGLES.tauxDebris;
-  debris.cristal += perdus * cout.cristal * REGLES.tauxDebris;
+  ajouterDebrisDe(debris, VAISSEAUX[g.unite as IdVaisseau].cout, perdus);
 }
 
 function fixer<K extends string>(o: Partial<Record<K, number>>, id: K, n: number): void {
@@ -490,12 +496,13 @@ function recycler(m: Monde, f: Flotte): void {
   if (!champ) return;
   const soutes = m.joueurs[f.proprietaire].recherches.soutes;
   const place = Math.min(capaciteCargo({ recycleur: f.vaisseaux.recycleur ?? 0 }, soutes), capaciteCargo(f.vaisseaux, soutes) - total(f.cargaison));
-  const t = champ.metal + champ.cristal;
+  const t = total(champ);
   if (place <= 0 || t <= 0) return;
+  // Chaque ressource du champ dans la même proportion, autant que la soute en prend.
   const part = Math.min(1, place / t);
-  const pris = res(champ.metal * part, champ.cristal * part);
+  const pris = multiplier(champ, part);
   debiter(champ, pris);
   crediter(f.cargaison, pris);
-  if (champ.metal + champ.cristal < 1) m.debris.delete(cle);
+  if (total(champ) < 1) m.debris.delete(cle);
   m.stats.recyclage += total(pris);
 }

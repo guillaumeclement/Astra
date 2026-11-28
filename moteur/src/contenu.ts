@@ -225,10 +225,12 @@ export const BATIMENTS: Record<IdBatiment, DefNiveau> = {
   fermeHydroponique: { nom: 'Ferme hydroponique', coutBase: res(120, 60), facteur: 1.5, prerequis: {} },
   // Les crédits financent recherches, vaisseaux et troupes : le comptoir est une mine comme une autre.
   comptoir: { nom: 'Comptoir commercial', coutBase: res(90, 45), facteur: 1.5, prerequis: {} },
+  // Base ÷ 2 et facteur 1,5 (500/800 et 1,6 avant, A/B du 28/11/2026) : un niveau s'amortissait 9 à 13 fois
+  // plus lentement que l'extracteur d'hydrogène. Le mana produit part dans la défense magique (0,86 × sa valeur au jour 180).
   puitsMana: {
     nom: 'Puits de mana',
-    coutBase: res(500, 800),
-    facteur: 1.6,
+    coutBase: res(250, 400),
+    facteur: 1.5,
     prerequis: { recherches: { energie: 2 } },
   },
   mineUranium: {
@@ -439,8 +441,9 @@ export const URANIUM = {
  * - Entraînement mystique : comme l'armement et le blindage, mais pour les
  *   seules unités au sol (troupes et unités magiques).
  *
- * Les lanceurs de sorts sont formés à la tour des arcanes, au rythme des
- * maîtres magiciens en position sur la planète (pas à l'abri, pas en vol). Un
+ * Les lanceurs de sorts, les mages de combat et les maîtres eux-mêmes sont
+ * formés à la tour des arcanes, au rythme des maîtres magiciens en position
+ * sur la planète (pas à l'abri, pas en vol). Un
  * maître seul forme au rythme d'un atelier de niveau 0 ; N maîtres, N ×
  * `formationParMaitre` fois plus vite, sans plafond. Sans maître, la tour forme
  * seule, au rythme `formationSansMaitre`.
@@ -653,9 +656,11 @@ export const VAISSEAUX: Record<IdVaisseau, DefVaisseau> = {
   // ── Troupes au sol (caserne) ──
   // Calibrées par des combats à valeur égale : à peu près aussi rentables que
   // les défenses. Croiseur et intercepteur ont un tir rapide contre l'infanterie.
+  // Nourriture ×3 le 28/11/2026, pour toutes les unités et les agents qui en coûtent :
+  // elle s'accumulait (93 à 107 jours de production en stock au jour 180 à ×8).
   infanterie: {
     nom: 'Infanterie',
-    cout: cout({ nourriture: 360, credits: 240 }),
+    cout: cout({ nourriture: 1080, credits: 240 }),
     attaque: 12,
     bouclier: 2,
     coque: 60,
@@ -666,7 +671,7 @@ export const VAISSEAUX: Record<IdVaisseau, DefVaisseau> = {
   },
   specialiste: {
     nom: 'Spécialiste',
-    cout: cout({ nourriture: 900, credits: 1320 }),
+    cout: cout({ nourriture: 2700, credits: 1320 }),
     attaque: 40,
     bouclier: 10,
     coque: 130,
@@ -680,7 +685,7 @@ export const VAISSEAUX: Record<IdVaisseau, DefVaisseau> = {
     nom: 'Ingénieur de siège',
     // Comme le pilonneur, il doit engager un peu plus que la valeur des défenses qu'il perce
     // (×1,10 à ×1,21 selon les défenses). À 2 160 de coût avec un tir rapide de 6 contre les tourelles, il les rasait à ×0,87.
-    cout: cout({ metal: 1050, nourriture: 400, credits: 1050 }),
+    cout: cout({ metal: 1050, nourriture: 1200, credits: 1050 }),
     attaque: 30,
     bouclier: 8,
     coque: 110,
@@ -692,7 +697,7 @@ export const VAISSEAUX: Record<IdVaisseau, DefVaisseau> = {
   },
   char: {
     nom: 'Char',
-    cout: cout({ metal: 10_000, nourriture: 750, credits: 2000 }),
+    cout: cout({ metal: 10_000, nourriture: 2250, credits: 2000 }),
     attaque: 160,
     bouclier: 60,
     coque: 900,
@@ -704,7 +709,7 @@ export const VAISSEAUX: Record<IdVaisseau, DefVaisseau> = {
   },
   charNucleaire: {
     nom: 'Char nucléaire',
-    cout: cout({ metal: 10_000, nourriture: 600, credits: 2000, uranium: 600 }),
+    cout: cout({ metal: 10_000, nourriture: 1800, credits: 2000, uranium: 600 }),
     attaque: 380,
     bouclier: 30,
     coque: 600,
@@ -720,10 +725,11 @@ export const VAISSEAUX: Record<IdVaisseau, DefVaisseau> = {
   // attaque, gros bouclier, coque fragile) et forme à son tour les lanceurs de
   // sorts : avec N maîtres en position sur la planète, envoûteurs, exorcistes et
   // kamikazes sortent N fois plus vite ; sans maître, quatre fois moins vite
-  // qu'avec un seul (voir MAGIE).
+  // qu'avec un seul (voir MAGIE). Depuis le 28/11/2026, les maîtres se forment
+  // dans la même file, de la même façon : chacun forme les suivants.
   maitreMagicien: {
     nom: 'Maître magicien',
-    cout: cout({ nourriture: 600, credits: 1500, mana: 1500 }),
+    cout: cout({ nourriture: 1800, credits: 1500, mana: 1500 }),
     attaque: 320,
     bouclier: 200,
     coque: 250,
@@ -735,7 +741,7 @@ export const VAISSEAUX: Record<IdVaisseau, DefVaisseau> = {
   },
   envouteur: {
     nom: 'Envoûteur',
-    cout: cout({ nourriture: 200, credits: 400, mana: 300 }),
+    cout: cout({ nourriture: 600, credits: 400, mana: 300 }),
     attaque: 0,
     bouclier: 5,
     coque: 80,
@@ -747,7 +753,7 @@ export const VAISSEAUX: Record<IdVaisseau, DefVaisseau> = {
   },
   exorciste: {
     nom: 'Exorciste',
-    cout: cout({ nourriture: 100, credits: 150, mana: 100 }),
+    cout: cout({ nourriture: 300, credits: 150, mana: 100 }),
     attaque: 0,
     bouclier: 5,
     coque: 60,
@@ -759,7 +765,7 @@ export const VAISSEAUX: Record<IdVaisseau, DefVaisseau> = {
   },
   kamikaze: {
     nom: 'Mage kamikaze',
-    cout: cout({ nourriture: 120, credits: 150, mana: 200 }),
+    cout: cout({ nourriture: 360, credits: 150, mana: 200 }),
     attaque: 0,
     bouclier: 2,
     coque: 50,
@@ -772,7 +778,7 @@ export const VAISSEAUX: Record<IdVaisseau, DefVaisseau> = {
   // Le corps d'un fantassin (mêmes statistiques, mêmes contres), et un sort de martyre.
   technoPretre: {
     nom: 'Techno-prêtre',
-    cout: cout({ nourriture: 360, credits: 240, mana: 200 }),
+    cout: cout({ nourriture: 1080, credits: 240, mana: 200 }),
     attaque: 12,
     bouclier: 2,
     coque: 60,
@@ -789,7 +795,7 @@ export const VAISSEAUX: Record<IdVaisseau, DefVaisseau> = {
   // lui demandent ×1,04 (plasma) à ×1,95 (lasers) leur valeur. À 110 de dégâts et 150 de coque, il fondait.
   mageOffensif: {
     nom: 'Mage offensif',
-    cout: cout({ nourriture: 400, credits: 800, mana: 800 }),
+    cout: cout({ nourriture: 1200, credits: 800, mana: 800 }),
     attaque: 0,
     degatsMagiques: 150,
     bouclier: 30,
@@ -805,7 +811,7 @@ export const VAISSEAUX: Record<IdVaisseau, DefVaisseau> = {
   // il ne fait pas mieux que du fourrage ordinaire (chasseurs, infanterie) mêlé à la flotte.
   mageDefensif: {
     nom: 'Mage défensif',
-    cout: cout({ nourriture: 300, credits: 500, mana: 500 }),
+    cout: cout({ nourriture: 900, credits: 500, mana: 500 }),
     attaque: 0,
     egide: 250,
     bouclier: 40,
@@ -821,7 +827,7 @@ export const VAISSEAUX: Record<IdVaisseau, DefVaisseau> = {
   // flotte de raideur, sans recherche : 0,8 à 100, 1,0 à 1 000, 1,2 à 100 000.
   invocateur: {
     nom: 'Invocateur',
-    cout: cout({ nourriture: 150, credits: 250, mana: 150 }),
+    cout: cout({ nourriture: 450, credits: 250, mana: 150 }),
     attaque: 10,
     invocation: 1,
     bouclier: 4,
@@ -904,8 +910,8 @@ export const AGENTS: Record<IdAgent, DefAgent> = {
   contreEspion: {
     nom: 'Contre-espion',
     // Trois fois moins cher que l'espion : la défense doit coûter moins que l'attaque qu'elle arrête.
-    // De la nourriture comme les troupes, plutôt que du cristal (26/11/2026).
-    cout: cout({ nourriture: 300, credits: 1500 }),
+    // De la nourriture comme les troupes, plutôt que du cristal (26/11/2026), triplée le 28/11/2026.
+    cout: cout({ nourriture: 900, credits: 1500 }),
     prerequis: { batiments: { centreEspionnage: 1 }, recherches: { espionnage: 2 } },
     atelier: 'centreEspionnage',
   },
@@ -913,7 +919,7 @@ export const AGENTS: Record<IdAgent, DefAgent> = {
   espion: {
     nom: 'Espion',
     // Cher : sans quoi il s'amortissait en quelques heures, cent fois plus vite qu'une mine.
-    cout: cout({ nourriture: 500, credits: 5000 }),
+    cout: cout({ nourriture: 1500, credits: 5000 }),
     prerequis: { batiments: { centreEspionnage: 2 }, recherches: { espionnage: 3 } },
     atelier: 'centreEspionnage',
   },
@@ -1068,7 +1074,8 @@ export const PRODUCTEURS = {
   // de production en stock au jour 90 à ×8) et restaient au prix plancher de la bourse, alors que les
   // coûts des unités les comptent à leur valeur de base (VALEUR).
   extracteurH: { ressource: 'hydrogene', base: 9.5, energie: 22 },
-  fermeHydroponique: { ressource: 'nourriture', base: 40, energie: 8 },
+  // 24 au lieu de 40 (−40 %, 28/11/2026) : la nourriture s'accumulait (90 jours de production en stock au jour 180 à ×8).
+  fermeHydroponique: { ressource: 'nourriture', base: 24, energie: 8 },
   comptoir: { ressource: 'credits', base: 20, energie: 6 },
   puitsMana: { ressource: 'mana', base: 4.5, energie: 15 },
   mineUranium: { ressource: 'uranium', base: 7, energie: 18 },
@@ -1092,6 +1099,22 @@ export const GISEMENTS = {
   mana: { chances: [0.03, 0.08, 0.3] as const, positions: [5, 10] as const },
   richesseMin: 0.5,
   richesseMax: 2,
+} as const;
+
+// ── Reliques ────────────────────────────────────────────────────────────────
+
+/**
+ * Une relique par ressource, unique dans l'univers : `bonus` de production de
+ * sa ressource sur toutes les planètes de son détenteur, `bonusComplet` sur
+ * chacune s'il les a toutes. Elles apparaissent au jour `apparition` (temps de
+ * jeu, quelle que soit la vitesse) sur la planète principale de bots tirés au
+ * hasard. Gagner un combat sur la planète qui en porte une la fait passer à
+ * l'attaquant. Son détenteur perd la protection des débutants.
+ */
+export const RELIQUES = {
+  apparition: 3 * 86_400,
+  bonus: 0.25,
+  bonusComplet: 0.5,
 } as const;
 
 // ── Bourse ──────────────────────────────────────────────────────────────────
@@ -1122,6 +1145,10 @@ export const REGLES = {
   tauxPillage: 0.5,
   /** Part des crédits de la cible virée par des hackers plus nombreux (voir AGENTS.hacker). */
   tauxPiratage: 0.75,
+  /**
+   * Part du coût des unités mobiles détruites (vaisseaux, troupes, unités magiques) laissée en champ
+   * de débris : toutes les ressources sauf les crédits (le métal et le cristal seuls avant le 28/11/2026).
+   */
   tauxDebris: 0.3,
   /**
    * Détail minimal de chaque rubrique d'un rapport d'espionnage (les ressources dès 1). Détail =

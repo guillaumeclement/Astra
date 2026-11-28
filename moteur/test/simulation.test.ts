@@ -4,6 +4,7 @@ import { BATIMENTS, DEFENSES, DOME, IDS_RECHERCHES, MAGIE, MISSILES, RECHERCHES,
 import { classement } from '../src/classement.ts';
 import { groupesCombat, puissance } from '../src/combat.ts';
 import {
+  abandonnerPlanete,
   abriter,
   annulerBatiment,
   annulerRecherche,
@@ -36,7 +37,7 @@ import {
   zeroRecherches,
 } from '../src/economie.ts';
 import { HEURE } from '../src/temps.ts';
-import { creerJoueur, creerPlanete, emplacementLibre, installerPlanetePrincipale, planeteEn } from '../src/monde.ts';
+import { cleCoord, creerJoueur, creerPlanete, emplacementLibre, installerPlanetePrincipale, planeteEn } from '../src/monde.ts';
 import { avancerJusqua, rattraper } from '../src/simulation.ts';
 import { creerBot } from '../src/bots/creation.ts';
 import { penser } from '../src/bots/ia.ts';
@@ -55,6 +56,10 @@ function cible(m: Monde): Joueur {
   const b = creerJoueur(m, 'Cible', null, 0);
   b.pointsInvestis = 10_000;
   return b;
+}
+
+function raison(r: Resultat): string {
+  return r.ok ? '' : r.raison;
 }
 
 function idFlotte(r: Resultat): number {
@@ -261,12 +266,38 @@ test('un maître mis à l’abri ne forme plus : la tour seule prend le relais, 
   assert.equal(p.vaisseaux.exorciste, 1, 'le travail fait avant et pendant l’abri est gardé');
 });
 
-test('un maître qui sort de la tour se met aussitôt à former', () => {
+test('les maîtres se forment dans la file des arcanes, et chacun forme aussitôt les suivants', () => {
   const m = mondeVide();
   const p = tourDesArcanes(m);
   p.vaisseaux.maitreMagicien = 1;
-  assert.ok(construireUnites(m, 0, p.id, 'maitreMagicien', 1).ok);
-  const sortie = m.t + p.caserne[0].dureeUnitaire;
+  assert.ok(construireUnites(m, 0, p.id, 'maitreMagicien', 3).ok);
+  assert.equal(p.caserne.length, 0, 'ils ne passent plus par la file de la caserne');
+  assert.equal(p.fileArcanes.length, 1);
+  const d = dureeUnite(m, VAISSEAUX.maitreMagicien.cout, 0); // avec un seul maître, quel que soit le niveau de la tour
+  const t0 = m.t;
+  // Le premier sort à d, le deuxième d/2 plus tard (deux maîtres), le troisième d/3 après.
+  mettreAJour(p, t0 + 1.49 * d);
+  assert.equal(p.vaisseaux.maitreMagicien, 2);
+  mettreAJour(p, t0 + 1.51 * d);
+  assert.equal(p.vaisseaux.maitreMagicien, 3);
+  const fin = t0 + d * (1 + 1 / 2 + 1 / 3);
+  mettreAJour(p, fin - 0.01 * d);
+  assert.equal(p.vaisseaux.maitreMagicien, 3);
+  assert.ok(construireUnites(m, 0, p.id, 'exorciste', 1000).ok);
+  const e = dureeUnite(m, VAISSEAUX.exorciste.cout, 0);
+  // Une seule mise à jour : le dernier maître sort à `fin`, puis les quatre forment 10 e chacun.
+  mettreAJour(p, fin + 10 * e);
+  assert.equal(p.vaisseaux.maitreMagicien, 4);
+  assert.equal(p.vaisseaux.exorciste, 40);
+});
+
+test('un maître encore dans la file de la caserne (sauvegarde d’avant) se met aussitôt à former en sortant', () => {
+  const m = mondeVide();
+  const p = tourDesArcanes(m);
+  p.vaisseaux.maitreMagicien = 1;
+  const duree = dureeUnite(m, VAISSEAUX.maitreMagicien.cout, p.batiments.tourArcanes);
+  p.caserne.push({ unite: 'maitreMagicien', estDefense: false, restant: 1, dureeUnitaire: duree, debut: m.t });
+  const sortie = m.t + duree;
   assert.ok(construireUnites(m, 0, p.id, 'exorciste', 1000).ok);
   const d = dureeUnite(m, VAISSEAUX.exorciste.cout, 0);
   const t0 = m.t;
@@ -292,6 +323,49 @@ test('un transport livre sa cargaison, puis la flotte rentre', () => {
   assert.equal(p.vaisseaux.navette, 2);
   assert.equal(m.flottes.size, 0);
   assert.equal(j.flottesEnVol, 0);
+});
+
+test('abandonner une planète la fait disparaître, avec ses points ; jamais la dernière, ni une planète où quelque chose est attaché', () => {
+  const m = mondeVide();
+  const j = m.joueurs[0];
+  const mere = m.planetes[0];
+  assert.match(raison(abandonnerPlanete(m, 0, mere.id)), /dernière planète/);
+  const coord = { ...mere.coord, p: mere.coord.p === 15 ? 14 : mere.coord.p + 1 };
+  const colonie = creerPlanete(m, j, coord, 'Colonie');
+  colonie.batiments.mineMetal = 3;
+  colonie.vaisseaux = { chasseur: 10 };
+  j.pointsInvestis = 100;
+  const pointsMines = [1, 2, 3].reduce((s, n) => s + total(coutNiveau(BATIMENTS.mineMetal, n)) / 1000, 0);
+
+  // Une flotte vers elle bloque l'abandon, tant qu'elle n'est pas rentrée.
+  mere.vaisseaux = { navette: 1 };
+  mere.stock.hydrogene = 1e5;
+  const f = m.flottes.get(idFlotte(envoyerFlotte(m, 0, mere.id, coord, 'transport', { navette: 1 })))!;
+  assert.match(raison(abandonnerPlanete(m, 0, colonie.id)), /flottes/);
+  avancerJusqua(m, f.arrivee);
+  assert.match(raison(abandonnerPlanete(m, 0, colonie.id)), /flottes/, 'sur le retour, elle part encore de là-bas');
+  avancerJusqua(m, f.retour);
+  assert.equal(m.flottes.has(f.id), false);
+  m.reliques.mana = colonie.id;
+  assert.match(raison(abandonnerPlanete(m, 0, colonie.id)), /relique/);
+  m.reliques.mana = null;
+
+  colonie.stock.credits = 5000;
+  const tresorAvant = j.credits; // sans y verser les crédits en attente
+  assert.ok(abandonnerPlanete(m, 0, colonie.id).ok);
+  assert.equal(colonie.detruite, true);
+  assert.equal(planeteEn(m, coord), undefined, 'position libre');
+  assert.deepEqual(j.planetes, [mere.id]);
+  assert.ok(Math.abs(j.pointsInvestis - (100 - pointsMines)) < 1e-9);
+  assert.ok(j.credits >= tresorAvant + 5000, 'ses crédits en attente sont versés au trésor');
+  // Une commande en retard sur la planète disparue est refusée.
+  assert.ok(!construireBatiment(m, 0, colonie.id, 'mineMetal').ok);
+
+  // La planète mère aussi peut être abandonnée : la colonie suivante en tient lieu.
+  const autre = creerPlanete(m, j, { ...coord, s: coord.s === 1 ? 2 : coord.s - 1 }, 'Autre');
+  assert.ok(abandonnerPlanete(m, 0, mere.id).ok);
+  assert.deepEqual(j.planetes, [autre.id]);
+  assert.match(raison(abandonnerPlanete(m, 0, autre.id)), /dernière planète/);
 });
 
 test('une colonie est fondée avec son stock de départ, en plus de la cargaison du convoi', () => {
@@ -332,6 +406,36 @@ test('une attaque victorieuse pille la cible et laisse un champ de débris', () 
   const metalAvant = pa.stock.metal;
   avancerJusqua(m, f.retour);
   assert.ok(pa.stock.metal > metalAvant + 40000);
+});
+
+test('un champ de débris garde toutes les ressources des unités détruites, sauf les crédits, et le recyclage les ramasse toutes', () => {
+  const m = mondeVide();
+  const pa = m.planetes[0];
+  const b = cible(m);
+  const pb = installerPlanetePrincipale(m, b)!;
+  pa.vaisseaux = { cuirasse: 300, recycleur: 20 };
+  pa.stock.hydrogene = 1e6;
+  m.joueurs[0].recherches.informatique = 1; // deux créneaux : l'attaque, puis les recycleurs
+  // Le maître coûte nourriture, crédits et mana ; le recycleur, métal, cristal, hydrogène et crédits.
+  pb.vaisseaux = { maitreMagicien: 3, recycleur: 2 };
+  const f = m.flottes.get(idFlotte(envoyerFlotte(m, 0, pa.id, pb.coord, 'attaque', { cuirasse: 300 })))!;
+  avancerJusqua(m, f.arrivee);
+  assert.equal(f.vaisseaux.cuirasse, 300, 'aucune perte chez l’attaquant');
+  const champ = m.debris.get(cleCoord(pb.coord))!;
+  const taux = REGLES.tauxDebris;
+  const maitre = VAISSEAUX.maitreMagicien.cout;
+  const recycleur = VAISSEAUX.recycleur.cout;
+  assert.ok(Math.abs(champ.mana - 3 * maitre.mana * taux) < 1e-6);
+  assert.ok(Math.abs(champ.nourriture - 3 * maitre.nourriture * taux) < 1e-6);
+  assert.ok(Math.abs(champ.hydrogene - 2 * recycleur.hydrogene * taux) < 1e-6);
+  assert.ok(Math.abs(champ.metal - 2 * recycleur.metal * taux) < 1e-6);
+  assert.equal(champ.credits, 0, 'pas de crédits dans les débris');
+  const attendu = { ...champ };
+
+  const r = m.flottes.get(idFlotte(envoyerFlotte(m, 0, pa.id, pb.coord, 'recyclage', { recycleur: 20 })))!;
+  avancerJusqua(m, r.arrivee);
+  assert.equal(m.debris.has(cleCoord(pb.coord)), false, 'champ vidé');
+  for (const k of ['metal', 'cristal', 'hydrogene', 'nourriture', 'mana', 'uranium'] as const) assert.ok(Math.abs(r.cargaison[k] - attendu[k]) < 1e-6, k);
 });
 
 test('le rapport laissé par une attaque garde les bâtiments et recherches du rapport d’espionnage précédent', () => {
@@ -481,8 +585,8 @@ test('la garnison à l’abri compte dans le plafond : le bot ne rachète pas ce
     return pb.caserne.reduce((s, lot) => s + lot.restant, 0);
   };
   assert.ok(troupesCommandees({}) > 0, 'sans garnison, elle en forme');
-  // 2 000 fantassins (1,2 M) : au-delà du plafond d'un raideur à la mine 20 (617 k).
-  assert.equal(troupesCommandees({ infanterie: 2000 }), 0, 'sa garnison à l’abri suffit');
+  // 4 000 fantassins (2,4 M, leur nourriture à l'ancien prix) : au-delà du plafond d'un raideur à la mine 20 (1,23 M).
+  assert.equal(troupesCommandees({ infanterie: 4000 }), 0, 'sa garnison à l’abri suffit');
 });
 
 /** Un raideur (planète `pb`) qui vient d'espionner la planète `pa` du joueur, riche et défendue. */

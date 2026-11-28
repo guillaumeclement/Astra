@@ -15,6 +15,7 @@ import { res } from './contenu.ts';
 import { zeroBatiments } from './economie.ts';
 import { dissoudreReseau, evacuerReseaux } from './espions.ts';
 import { cleCoord, cleSysteme } from './monde.ts';
+import { libererReliques } from './reliques.ts';
 import type { Joueur, Monde, Planete } from './types.ts';
 
 export function supprimerJoueur(m: Monde, j: Joueur): void {
@@ -24,6 +25,8 @@ export function supprimerJoueur(m: Monde, j: Joueur): void {
   for (const f of [...m.flottes.values()]) if (f.proprietaire === j.id) m.flottes.delete(f.id);
   j.flottesEnVol = 0;
   m.bourse.ordres = m.bourse.ordres.filter((o) => o.joueur !== j.id);
+  // Ses reliques réapparaissent ailleurs avant que ses planètes disparaissent.
+  libererReliques(m, j);
   for (const id of j.planetes) detruirePlanete(m, m.planetes[id]);
   j.planetes = [];
   j.recherche = null;
@@ -35,7 +38,8 @@ export function supprimerJoueur(m: Monde, j: Joueur): void {
   m.stats.suppressions++;
 }
 
-function detruirePlanete(m: Monde, p: Planete): void {
+/** La planète disparaît, vidée : réseaux adverses renvoyés, rapports oubliés, position libérée. */
+export function detruirePlanete(m: Monde, p: Planete): void {
   evacuerReseaux(m, p);
   m.occupation.delete(cleCoord(p.coord));
   const cs = cleSysteme(p.coord.g, p.coord.s);

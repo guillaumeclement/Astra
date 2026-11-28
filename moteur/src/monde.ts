@@ -1,7 +1,7 @@
 /** Création et accès de bas niveau au monde : joueurs, planètes, coordonnées, planification. */
 import { hachage, Rng } from './aleatoire.ts';
 import { FileEvenements } from './fileEvenements.ts';
-import { ECHANGEABLES, GISEMENTS, REGLES, res, VALEUR } from './contenu.ts';
+import { ECHANGEABLES, GISEMENTS, REGLES, RESSOURCES, res, VALEUR, type IdRessource } from './contenu.ts';
 import { crediter, recalculer, tresor, zeroBatiments, zeroRecherches } from './economie.ts';
 import type { Bourse, ConfigMonde, ContenuMessage, Coord, EtatBot, Evenement, Gisements, Joueur, Monde, Planete, Stats } from './types.ts';
 
@@ -23,8 +23,14 @@ export function nouveauMonde(config: ConfigMonde): Monde {
     prochainIdFlotte: 1,
     prochainIdMessage: 1,
     bourse: bourseVide(),
+    reliques: reliquesAbsentes(),
     stats: statsVides(),
   };
+}
+
+/** Aucune relique encore apparue. */
+export function reliquesAbsentes(): Record<IdRessource, number | null> {
+  return Object.fromEntries(RESSOURCES.map((r) => [r, null])) as Record<IdRessource, number | null>;
 }
 
 export function bourseVide(): Bourse {
@@ -103,7 +109,13 @@ export function statsVides(): Stats {
     ...statsV20(),
     ...statsV21(),
     ...statsV23(),
+    ...statsV26(),
   };
+}
+
+/** Compteurs apparus en version 26 de la sauvegarde (reliques), à zéro. */
+export function statsV26(): Pick<Stats, 'reliquesVolees' | 'reliquesPlacees' | 'sondesReliques'> {
+  return { reliquesVolees: 0, reliquesPlacees: 0, sondesReliques: 0 };
 }
 
 /** Compteurs apparus en version 23 de la sauvegarde (sorts de combat : déflagration et égide), à zéro. */

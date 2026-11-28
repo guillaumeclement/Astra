@@ -24,6 +24,7 @@ import {
   PRODUCTEURS,
   PRODUCTION,
   REGLES,
+  RELIQUES,
   RESSOURCES,
   VAISSEAUX,
   VALEUR,
@@ -325,10 +326,31 @@ export interface BilanProduction {
   facteur: number;
 }
 
-/** Recherches qui influent sur la production. */
+/** Recherches et reliques qui influent sur la production. */
 export interface TechProduction {
   energie?: number;
   fissionControlee?: number;
+  /** Bonus des reliques détenues, par ressource (0,25 pour +25 %). */
+  reliques?: Partial<Record<IdRessource, number>>;
+}
+
+/** Débris laissés par `n` unités mobiles détruites de ce coût : `tauxDebris` de chaque ressource, crédits exceptés. */
+export function ajouterDebrisDe(debris: Res, cout: Res, n: number): void {
+  for (const r of PILLABLES) debris[r] += n * cout[r] * REGLES.tauxDebris;
+}
+
+/** Reliques que détient ce joueur. */
+export function reliquesDe(m: Pick<Monde, 'reliques' | 'planetes'>, j: Pick<Joueur, 'id'>): IdRessource[] {
+  return RESSOURCES.filter((r) => {
+    const id = m.reliques[r];
+    return id !== null && !m.planetes[id].detruite && m.planetes[id].proprietaire === j.id;
+  });
+}
+
+/** Bonus de production que donnent ces reliques : chacune sur sa ressource, davantage sur toutes s'il les a toutes. */
+export function bonusDeReliques(reliques: readonly IdRessource[]): Partial<Record<IdRessource, number>> {
+  const bonus = reliques.length === RESSOURCES.length ? RELIQUES.bonusComplet : RELIQUES.bonus;
+  return Object.fromEntries(reliques.map((r) => [r, bonus]));
 }
 
 /**
@@ -347,6 +369,8 @@ export function productionHoraire(p: PlaneteProduction, tech: TechProduction = {
   const horaire = res();
   for (const k of RESSOURCES) horaire[k] = REGLES.productionBase[k];
   for (const id of IDS_PRODUCTEURS) horaire[PRODUCTEURS[id].ressource] += facteur * bonus * prodProducteur(id, b[id], p);
+  // Les reliques augmentent la production brute, avant ce que brûlent les centrales.
+  if (tech.reliques) for (const [k, x] of entrees(tech.reliques)) horaire[k] *= 1 + x;
   horaire.hydrogene -= consoFusion(b.centraleFusion);
   horaire.uranium -= regimeReacteur * consoFission(b.reacteurFission);
   return { horaire, energieProduite, energieConsommee, facteur };
@@ -360,7 +384,11 @@ export function productionHoraire(p: PlaneteProduction, tech: TechProduction = {
  */
 export function recalculer(m: Monde, p: Planete): void {
   const j = m.joueurs[p.proprietaire];
-  const tech: TechProduction = { energie: j?.recherches.energie ?? 0, fissionControlee: j?.recherches.fissionControlee ?? 0 };
+  const tech: TechProduction = {
+    energie: j?.recherches.energie ?? 0,
+    fissionControlee: j?.recherches.fissionControlee ?? 0,
+    ...(j ? { reliques: bonusDeReliques(reliquesDe(m, j)) } : {}),
+  };
   const echelle = m.config.vitesseEco / 3600;
   const bilan = productionHoraire(p, tech);
   // L'énergie va changer, donc le maximum du bouclier anti-nucléaire : on fige d'abord sa recharge.
@@ -555,9 +583,12 @@ function recevoir(p: Planete, lot: LotChantier, n: number): void {
 
 // ── Formation par les maîtres magiciens ─────────────────────────────────────
 
-/** Les lanceurs de sorts (envoûteur, exorciste, kamikaze, techno-prêtre) sont formés par les maîtres magiciens. */
+/**
+ * Unités formées par les maîtres magiciens, dans la file des arcanes : les unités à sort (lanceurs
+ * de sorts et mages de combat) et, depuis le 28/11/2026, les maîtres eux-mêmes.
+ */
 export function formeParMaitres(unite: string): boolean {
-  return Object.hasOwn(VAISSEAUX, unite) && VAISSEAUX[unite as IdVaisseau].sort !== undefined;
+  return unite === 'maitreMagicien' || (Object.hasOwn(VAISSEAUX, unite) && VAISSEAUX[unite as IdVaisseau].sort !== undefined);
 }
 
 /** Maîtres magiciens en position : ceux à l'abri ou en vol ne forment personne. */
@@ -577,7 +608,9 @@ const ETAPES_MAX = 200;
 /**
  * Avance la file des arcanes de `depuis` à `t`. Le nombre de maîtres ne change
  * qu'aux mises à jour (combat, départ ou retour de flotte, abri : tous mettent
- * la planète à jour d'abord), sauf quand la tour en forme de nouveaux : on
+ * la planète à jour d'abord), sauf quand il en sort de nouveaux : de la file
+ * des arcanes elle-même (voir `former`), ou de la caserne, où les maîtres se
+ * formaient avant le 28/11/2026 (les lots déjà commandés y finissent). On
  * avance alors de sortie en sortie, chaque maître se mettant au travail dès
  * qu'il est formé.
  */
@@ -606,23 +639,37 @@ export function prochaineSortie(file: readonly LotChantier[], unite: LotChantier
   return Infinity;
 }
 
-/** `dt` secondes de travail des maîtres en position sur la file des arcanes. */
+/**
+ * `dt` secondes de travail des maîtres en position sur la file des arcanes. Un
+ * maître qui en sort en position se met aussitôt au travail : la file en forme
+ * alors un à la fois, au rythme qui grandit à chaque sortie.
+ */
 function former(p: Planete, dt: number): void {
-  let travail = rythmeArcanes(p) * Math.max(0, dt);
+  let reste = Math.max(0, dt);
   const file = p.fileArcanes;
-  while (travail > 0 && file.length > 0) {
+  while (reste > 0 && file.length > 0) {
+    const rythme = rythmeArcanes(p);
     const lot = file[0];
-    const fait = (lot.progres ?? 0) + travail;
+    const progres = lot.progres ?? 0;
+    const fait = progres + rythme * reste;
     const finis = Math.min(lot.restant, Math.floor(fait / lot.dureeUnitaire + EPSILON));
+    if (finis > 0 && lot.unite === 'maitreMagicien' && !p.abriParDefaut) {
+      recevoir(p, lot, 1);
+      lot.restant--;
+      lot.progres = 0;
+      reste = Math.max(0, reste - (lot.dureeUnitaire - progres) / rythme);
+      if (lot.restant === 0) file.shift();
+      continue;
+    }
     if (finis > 0) recevoir(p, lot, finis);
     lot.restant -= finis;
-    const reste = Math.max(0, fait - finis * lot.dureeUnitaire);
+    const surplus = Math.max(0, fait - finis * lot.dureeUnitaire);
     if (lot.restant > 0) {
-      lot.progres = reste;
+      lot.progres = surplus;
       return;
     }
     file.shift();
-    travail = reste;
+    reste = surplus / rythme;
   }
 }
 

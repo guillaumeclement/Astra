@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from 'react';
 import { distance, dureeVol, res, vitesseFlotte, type Coord, type Mission } from '@moteur';
 import type { VuePosition, VueSysteme } from '@protocole';
 import { api } from '../api.ts';
-import { Astre, Panneau, Rendements, Statut, teinteAstre } from '../composants.tsx';
+import { Astre, Panneau, Relique, Rendements, Statut, teinteAstre, TexteRessources } from '../composants.tsx';
 import { compact, coord as texteCoord, duree, nombre, nomPlanete } from '../format.ts';
 import { Icone, type NomIcone } from '../icones.tsx';
 import { useJeu } from '../jeu.tsx';
@@ -176,6 +176,7 @@ function Position({ pos, coord, surAction, surCorruption }: { pos: VuePosition; 
         {p ? (
           <span className="position-ligne">
             <strong>{p.nom}</strong>
+            {p.reliques?.map((r) => <Relique key={r} r={r} />)}
             <span className="position-proprio">
               {p.proprietaire.nom} <Statut statut={p.proprietaire.statut} />
               <span className="rang">
@@ -190,7 +191,7 @@ function Position({ pos, coord, surAction, surCorruption }: { pos: VuePosition; 
           <Rendements e={pos} />
           {pos.debris && (
             <span className="debris">
-              <Icone nom="recycler" taille={13} /> {compact(pos.debris.metal)} métal, {compact(pos.debris.cristal)} cristal
+              <Icone nom="recycler" taille={13} /> <TexteRessources r={pos.debris} abrege />
             </span>
           )}
         </span>

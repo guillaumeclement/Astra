@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { AGENTS, BATIMENTS, DEFENSES, entrees, MISSILES, pillable, RECHERCHES, REGLES, total, VAISSEAUX, type IdBatiment, type IdRecherche } from '@moteur';
 import type { Message } from '@protocole';
 import { api } from '../api.ts';
-import { Cout, LienCoord, Onglets, Panneau, TexteRessources, Vide } from '../composants.tsx';
+import { Cout, LienCoord, NOM_RESSOURCE, Onglets, Panneau, Relique, TexteRessources, Vide } from '../composants.tsx';
 import { coord, facteur, heure, nombre, nomPlanete, nomUnite } from '../format.ts';
 import { Icone, type NomIcone } from '../icones.tsx';
 import { useJeu } from '../jeu.tsx';
@@ -105,9 +105,11 @@ function titreMessage(m: Message): string {
       const gagne = m.vainqueur === m.role;
       const issue = m.vainqueur === 'nul' ? 'Match nul' : gagne ? 'Victoire' : 'Défaite';
       const pirate = m.piratage && m.piratage.credits > 0 ? ` · ${nombre(m.piratage.credits)} crédits ${m.role === 'attaquant' ? 'piratés' : 'perdus'}` : '';
+      const n = m.reliques?.length ?? 0;
+      const relique = n > 0 ? ` · ${n > 1 ? `${n} reliques` : 'relique'} ${m.role === 'attaquant' ? (n > 1 ? 'prises' : 'prise') : n > 1 ? 'perdues' : 'perdue'}` : '';
       return m.role === 'attaquant'
-        ? `${issue} : attaque de ${nomPlanete(m.planete, m.defenseur)} ${coord(m.coord)}${pirate}`
-        : `${issue} : ${m.attaquant} a attaqué ${m.planete} ${coord(m.coord)}${pirate}`;
+        ? `${issue} : attaque de ${nomPlanete(m.planete, m.defenseur)} ${coord(m.coord)}${pirate}${relique}`
+        : `${issue} : ${m.attaquant} a attaqué ${m.planete} ${coord(m.coord)}${pirate}${relique}`;
     }
     case 'frappe': {
       const detruits = m.unites.reduce((s, u) => s + u.avant - u.apres, 0);
@@ -136,6 +138,15 @@ function DetailMessage({ m }: { m: Message }) {
             {m.rounds} round{m.rounds > 1 ? 's' : ''} · <LienCoord c={m.coord} />
           </p>
           {m.piratage && <RecitPiratage m={m} piratage={m.piratage} />}
+          {m.reliques && (
+            <p className={`ligne-munitions ${m.role === 'attaquant' ? 'gain' : 'perte'}`}>
+              {m.reliques.map((r) => (
+                <Relique key={r} r={r} />
+              ))}{' '}
+              {m.role === 'attaquant' ? 'Prise' : 'Perdue'}
+              {m.reliques.length > 1 ? 's' : ''} : {m.reliques.map((r) => NOM_RESSOURCE[r]).join(', ')}
+            </p>
+          )}
           {m.munitions && (
             <p className="ligne-munitions">
               <Icone nom="uranium" taille={15} /> Munitions à l'uranium :{' '}
@@ -167,7 +178,7 @@ function DetailMessage({ m }: { m: Message }) {
             </p>
           )}
           <p>
-            Butin : <TexteRessources r={m.butin} /> · Débris : {nombre(m.debris.metal)} métal, {nombre(m.debris.cristal)} cristal
+            Butin : <TexteRessources r={m.butin} /> · Débris : <TexteRessources r={m.debris} />
           </p>
         </div>
       );

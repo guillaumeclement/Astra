@@ -10,6 +10,7 @@ import {
   BATIMENTS,
   DEFENSES,
   FRAPPES,
+  IDS_BATIMENTS,
   MISSILES,
   RECHERCHES,
   RESSOURCES,
@@ -51,12 +52,15 @@ import {
   placesSilo,
   prerequisOk,
   total,
+  tresor,
   uraniumMunitions,
 } from './economie.ts';
 import { protegeDe } from './classement.ts';
 import { dureeInfiltration, programmerPaie, quitterCible } from './espions.ts';
 import { consommation, distance, dureeVol, vitesseFlotte } from './galaxie.ts';
 import { cleCoord, coordValide, maxFlottes, planeteEn, planifier } from './monde.ts';
+import { reliquesSur } from './reliques.ts';
+import { detruirePlanete } from './suppression.ts';
 import { HEURE } from './temps.ts';
 import type { Coord, Flotte, Joueur, Missiles, Mission, Monde, Planete, Reseau, Vaisseaux } from './types.ts';
 
@@ -72,7 +76,8 @@ function echec(raison: string): Resultat {
 
 function planeteDe(m: Monde, joueurId: number, planeteId: number): Planete | null {
   const p = m.planetes[planeteId];
-  return p && p.proprietaire === joueurId ? p : null;
+  // Une planète disparue (abandonnée, ou joueur retiré) garde son propriétaire : elle ne compte plus.
+  return p && !p.detruite && p.proprietaire === joueurId ? p : null;
 }
 
 /** Constructions par planète, celle en cours comprise. */
@@ -220,6 +225,42 @@ export function annulerRecherche(m: Monde, joueurId: number, id: IdRecherche): R
   return OK;
 }
 
+/**
+ * Abandonne une planète, la planète mère comprise : elle disparaît avec tout ce qu'elle contient
+ * (ressources, unités, défenses, missiles, agents, construction en cours) et sa position redevient
+ * libre. Ses bâtiments quittent les points du joueur ; ses crédits en attente sont d'abord versés
+ * au trésor. Sans planète mère, la plus ancienne colonie en tient lieu (la première de la liste).
+ * Refusé pour la dernière planète, et tant que quelque chose y est attaché : une de ses flottes qui
+ * en part ou y va, un de ses réseaux d'espions parti d'elle, la recherche de son laboratoire, un
+ * ordre de bourse, une relique.
+ */
+export function abandonnerPlanete(m: Monde, joueurId: number, planeteId: number): Resultat {
+  const j = m.joueurs[joueurId];
+  const p = planeteDe(m, joueurId, planeteId);
+  if (!j || !p) return echec('planète inconnue');
+  if (j.planetes.length <= 1) return echec("c'est votre dernière planète");
+  const cle = cleCoord(p.coord);
+  for (const f of m.flottes.values()) {
+    if (f.proprietaire === joueurId && (f.origine === p.id || cleCoord(f.cible) === cle)) return echec('une de vos flottes part de cette planète ou y va');
+  }
+  if (j.reseaux.some((id) => m.reseaux.get(id)?.origine === p.id)) return echec('des espions sont partis de cette planète');
+  if (j.recherche?.planete === p.id) return echec('une recherche est en cours dans son laboratoire');
+  if (m.bourse.ordres.some((o) => o.joueur === joueurId && o.planete === p.id)) return echec('elle a des ordres ouverts à la bourse');
+  if (reliquesSur(m, p).length > 0) return echec('elle porte une relique');
+  tresor(m, j);
+  j.pointsInvestis = Math.max(0, j.pointsInvestis - pointsDesBatiments(p));
+  detruirePlanete(m, p);
+  j.planetes = j.planetes.filter((id) => id !== p.id);
+  return OK;
+}
+
+/** Points des bâtiments d'une planète (coût de chaque niveau / 1000, comme à leur fin). */
+function pointsDesBatiments(p: Planete): number {
+  let s = 0;
+  for (const id of IDS_BATIMENTS) for (let n = 1; n <= p.batiments[id]; n++) s += total(coutNiveau(BATIMENTS[id], n)) / 1000;
+  return s;
+}
+
 /** Prérequis et atelier d'un missile : le silo, et le niveau d'Ogives nucléaires du type. */
 export function defMissile(id: IdMissile): { cout: Res; prerequis: Prerequis; atelier: Atelier } {
   const d = MISSILES[id];
@@ -228,10 +269,10 @@ export function defMissile(id: IdMissile): { cout: Res; prerequis: Prerequis; at
 
 /**
  * Met `nb` unités en production, payées d'avance : vaisseaux et défenses au
- * chantier spatial, missiles au silo ; troupes (caserne) et maîtres magiciens
- * (tour des arcanes) dans la file de la caserne ; lanceurs de sorts dans la
- * file des arcanes, formés par les maîtres en position (lentement sans eux) ; agents dans la file
- * du centre d'espionnage.
+ * chantier spatial, missiles au silo ; troupes dans la file de la caserne ;
+ * maîtres magiciens et unités à sort dans la file des arcanes, formés par les
+ * maîtres en position (lentement sans eux) ; agents dans la file du centre
+ * d'espionnage.
  */
 export function construireUnites(m: Monde, joueurId: number, planeteId: number, unite: IdUnite | IdAgent | IdMissile, nb: number): Resultat {
   const p = planeteDe(m, joueurId, planeteId);

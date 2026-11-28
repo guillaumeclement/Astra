@@ -77,7 +77,7 @@ Ces scripts servent à calibrer les unités, sans partie.
 
 ## Captures d'écran de l'interface
 
-1. Créer un univers de test : `node outils/univers-espions.ts test.json`. Les autres : `univers-maitres`, `univers-file`, `univers-hackers`, `univers-missiles`, `univers-debutants`, `univers-rendements` (une colonie sur un gisement : aperçu et galaxie, étapes `captures/rendements.json`).
+1. Créer un univers de test : `node outils/univers-espions.ts test.json`. Les autres : `univers-maitres`, `univers-file`, `univers-hackers`, `univers-missiles`, `univers-debutants`, `univers-rendements` (une colonie sur un gisement : aperçu et galaxie, étapes `captures/rendements.json`), `univers-reliques` (au jour 3, le joueur prend une relique d'une attaque : aperçu, onglet « Reliques », système, rapport de combat ; étapes `captures/reliques.json`).
 2. Lancer le serveur sur une copie de cette sauvegarde, après `npm run build` : `node serveur/src/main.ts --port 8090 --sauvegarde test.json`.
 3. Lancer les étapes : `node outils/capture.ts outils/captures/espionnage.json`. Les images sont écrites à côté du fichier d'étapes.
 

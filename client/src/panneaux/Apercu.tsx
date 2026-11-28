@@ -1,23 +1,31 @@
 /** Aperçu de la planète : identité, stocks et production, et tout ce qui est en cours. */
 import { useState, type ReactNode } from 'react';
-import { BATIMENTS, debitActuel, entrees, facteurEmplacement, RECHERCHES, RESSOURCES } from '@moteur';
-import { Astre, CompteARebours, ICONE_RESSOURCE, LienCoord, NOM_RESSOURCE, Panneau, Progression, Rendement, Vide } from '../composants.tsx';
+import { BATIMENTS, debitActuel, entrees, facteurEmplacement, IDS_VAISSEAUX, RECHERCHES, RESSOURCES, rythmeArcanes, VAISSEAUX, type LotChantier, type Planete } from '@moteur';
+import { Astre, CompteARebours, ICONE_RESSOURCE, LienCoord, NOM_RESSOURCE, Panneau, Progression, Relique, Rendement, Vide } from '../composants.tsx';
 import { coord, debit, duree, nombre, nomPlanete, nomUnite, NOMS_MISSIONS } from '../format.ts';
 import { Icone } from '../icones.tsx';
 import { stockA, useHorloge, useJeu } from '../jeu.tsx';
+import { choisirOngletChantier, type Atelier } from './Chantier.tsx';
 
 export function Apercu() {
   const { etat, planete, commande, allerA } = useJeu();
+  const ouvrirAtelier = (a: Atelier) => () => {
+    choisirOngletChantier(a);
+    allerA('chantier');
+  };
   const t = useHorloge();
   const stock = stockA(etat, planete, t);
   const [renommer, setRenommer] = useState(false);
   const [nom, setNom] = useState(planete.nom);
+  // Planète dont on confirme l'abandon (la confirmation ne suit pas un changement de planète).
+  const [abandon, setAbandon] = useState<number | null>(null);
+  const derniere = etat.planetes.length <= 1;
   const c = planete.construction;
   const enFile = planete.fileBatiments.length;
   const r = etat.joueur.recherche;
-  const lot = planete.chantier[0];
   const deficit = planete.energie.production < planete.energie.consommation;
   const debitEnCours = debitActuel({ ...planete, stock });
+  const mesReliques = new Set(etat.reliques.filter((x) => x.detenteur?.statut === 'moi').map((x) => x.ressource));
   // Le réacteur a vidé le stock d'uranium : il ne tourne plus qu'au rythme de l'uranium extrait.
   const reacteurAuRalenti = debitEnCours !== planete.prodParSec;
 
@@ -60,7 +68,26 @@ export function Apercu() {
                 >
                   renommer
                 </button>
+                {!derniere && (
+                  <button className="lien-discret" onClick={() => setAbandon(planete.id)}>
+                    abandonner
+                  </button>
+                )}
               </h2>
+            )}
+            {abandon === planete.id && (
+              <div className="confirmer-abandon">
+                <span className="avertissement">Abandonner {planete.nom} ? Ressources, unités et bâtiments sont perdus.</span>
+                <button
+                  className="bouton bouton-danger"
+                  onClick={() => void commande({ action: 'abandonnerPlanete', planete: planete.id }, `${planete.nom} abandonnée`).then((ok) => ok && setAbandon(null))}
+                >
+                  Abandonner
+                </button>
+                <button className="bouton" onClick={() => setAbandon(null)}>
+                  Annuler
+                </button>
+              </div>
             )}
             <p className="texte-faible">
               <LienCoord c={planete.coord} /> · {planete.temperature} °C
@@ -70,7 +97,9 @@ export function Apercu() {
               {RESSOURCES.filter((res) => Math.round(debitEnCours[res] * 3600) !== 0).map((res) => (
                 <div key={res} className={`stock-ligne res-${res}`}>
                   <Icone nom={ICONE_RESSOURCE[res]} taille={16} />
-                  <span className="stock-nom">{NOM_RESSOURCE[res]}</span>
+                  <span className="stock-nom">
+                    {NOM_RESSOURCE[res]} {mesReliques.has(res) && <Relique r={res} />}
+                  </span>
                   <span className="stock-valeur">{nombre(stock[res])}</span>
                   <span className={`stock-prod ${debitEnCours[res] < 0 ? 'negatif' : ''}`}>{debit(debitEnCours[res] * 3600)}</span>
                   {/* Rendement de l'emplacement (température, gisement) : rien pour ce qui rend partout autant. */}
@@ -125,17 +154,19 @@ export function Apercu() {
                 </>
               )}
             </Activite>
-            <Activite titre="Chantier" vide="Chantier à l'arrêt" surClic={() => allerA('chantier')}>
-              {lot && (
-                <>
-                  <strong>
-                    {nombre(lot.restant)} × {nomUnite(lot.unite)}
-                  </strong>
-                  <span className="compte">{duree(lot.debut + lot.restant * lot.dureeUnitaire - t)}</span>
-                  <Progression debut={lot.debut} fin={lot.debut + lot.dureeUnitaire} t={t} />
-                </>
-              )}
+            <Activite titre="Chantier" vide="Chantier à l'arrêt" surClic={ouvrirAtelier('chantierSpatial')}>
+              {planete.chantier[0] && <LotEnCours lot={planete.chantier[0]} t={t} />}
             </Activite>
+            {planete.batiments.caserne > 0 && (
+              <Activite titre="Caserne" vide="Caserne à l'arrêt" surClic={ouvrirAtelier('caserne')}>
+                {planete.caserne[0] && <LotEnCours lot={planete.caserne[0]} t={t} />}
+              </Activite>
+            )}
+            {planete.batiments.tourArcanes > 0 && (
+              <Activite titre="Tour des arcanes" vide="Tour à l'arrêt" surClic={ouvrirAtelier('tourArcanes')}>
+                {planete.fileArcanes[0] && <LotEnCours lot={lotArcanes(planete, planete.fileArcanes[0])} t={t} />}
+              </Activite>
+            )}
           </div>
 
           {etat.menaces.length > 0 && (
@@ -182,10 +213,65 @@ export function Apercu() {
               ))}
             </ul>
           )}
+
+          <h3>Unités</h3>
+          <UnitesPlanete planete={planete} />
         </div>
       </div>
     </Panneau>
   );
+}
+
+/** Vaisseaux, troupes et unités magiques de la planète : à quai (en position, ils la défendent) et à l'abri. */
+function UnitesPlanete({ planete }: { planete: Planete }) {
+  const ids = IDS_VAISSEAUX.filter((id) => (planete.vaisseaux[id] ?? 0) + (planete.abri[id] ?? 0) > 0);
+  if (ids.length === 0) return <Vide>Aucune unité.</Vide>;
+  return (
+    <table className="tableau compact unites-planete">
+      <thead>
+        <tr>
+          <th>Unité</th>
+          <th className="num">À quai</th>
+          <th className="num">À l'abri</th>
+        </tr>
+      </thead>
+      <tbody>
+        {ids.map((id) => {
+          const quai = planete.vaisseaux[id] ?? 0;
+          const abri = planete.abri[id] ?? 0;
+          return (
+            <tr key={id}>
+              <td>{VAISSEAUX[id].nom}</td>
+              <td className={`num ${quai === 0 ? 'texte-faible' : ''}`}>{nombre(quai)}</td>
+              <td className={`num ${abri === 0 ? 'texte-faible' : ''}`}>{nombre(abri)}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+/** Le lot en tête d'une file : ce qu'il reste à produire, le temps restant, et l'unité en cours. */
+function LotEnCours({ lot, t }: { lot: LotChantier; t: number }) {
+  return (
+    <>
+      <strong>
+        {nombre(lot.restant)} × {nomUnite(lot.unite)}
+      </strong>
+      <span className="compte">{duree(lot.debut + lot.restant * lot.dureeUnitaire - t)}</span>
+      <Progression debut={lot.debut} fin={lot.debut + lot.dureeUnitaire} t={t} />
+    </>
+  );
+}
+
+/**
+ * Tête de la file des arcanes, ramenée à un lot ordinaire au rythme actuel des maîtres : il a
+ * « commencé » à la date où son avancement aurait été nul (comme dans le panneau Chantier).
+ */
+function lotArcanes(p: Planete, lot: LotChantier): LotChantier {
+  const r = rythmeArcanes(p);
+  return { ...lot, dureeUnitaire: lot.dureeUnitaire / r, debut: p.derniereMaj - (lot.progres ?? 0) / r };
 }
 
 function Activite({ titre, vide, surClic, children }: { titre: string; vide: string; surClic: () => void; children: ReactNode }) {

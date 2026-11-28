@@ -11,9 +11,10 @@
  */
 import { Rng } from './aleatoire.ts';
 import { FileEvenements, type FileExportee } from './fileEvenements.ts';
-import { IDS_BATIMENTS, IDS_RECHERCHES, REGLES, RESSOURCES, res, type Res } from './contenu.ts';
+import { IDS_BATIMENTS, IDS_RECHERCHES, REGLES, RESSOURCES, res, type IdRessource, type Res } from './contenu.ts';
 import { crediter, recalculer, total } from './economie.ts';
-import { bourseVide, cleCoord, cleSysteme, gisementsEn, planifier, statsV18, statsV19, statsV20, statsV21, statsV23 } from './monde.ts';
+import { bourseVide, cleCoord, cleSysteme, gisementsEn, planifier, reliquesAbsentes, statsV18, statsV19, statsV20, statsV21, statsV23, statsV26 } from './monde.ts';
+import { planifierApparition } from './reliques.ts';
 import { maintenirPopulation } from './bots/cycle.ts';
 import { dort, heureLocaleDe } from './bots/emploiDuTemps.ts';
 import { dateDeJeu, rattraper, type OptionsRattrapage } from './simulation.ts';
@@ -22,7 +23,7 @@ import type { Bourse, ConfigMonde, EtatBot, Evenement, Flotte, Joueur, Monde, Pl
 
 const FORMAT = 'sauvegarde-moteur';
 /** À incrémenter à chaque changement de structure, avec une migration dans `deserialiser`. */
-export const VERSION_SAUVEGARDE = 25;
+export const VERSION_SAUVEGARDE = 27;
 
 type BotDonnees = Omit<EtatBot, 'rng'> & { rng: number[] };
 type JoueurDonnees = Omit<Joueur, 'rapports' | 'bot'> & { rapports: Rapport[]; bot: BotDonnees | null };
@@ -42,6 +43,7 @@ export interface DonneesMonde {
   prochainIdFlotte: number;
   prochainIdMessage: number;
   bourse: Bourse;
+  reliques: Record<IdRessource, number | null>;
   stats: Stats;
 }
 
@@ -76,6 +78,7 @@ export function versDonnees(m: Monde): DonneesMonde {
     prochainIdFlotte: m.prochainIdFlotte,
     prochainIdMessage: m.prochainIdMessage,
     bourse: m.bourse,
+    reliques: m.reliques,
     stats: m.stats,
   };
 }
@@ -103,6 +106,7 @@ export function depuisDonnees(d: DonneesMonde): Monde {
     prochainIdFlotte: d.prochainIdFlotte,
     prochainIdMessage: d.prochainIdMessage,
     bourse: d.bourse,
+    reliques: d.reliques,
     stats: d.stats,
   };
   // Index dérivés, reconstruits dans l'ordre de création des planètes (comme à l'origine).
@@ -190,10 +194,17 @@ export function deserialiser(texte: string): PartieChargee {
   // v24 : les crédits forment un trésor commun aux planètes du joueur (et ne se transportent plus).
   if (s.version < 24) migrerV23versV24(s.monde);
   if (s.version < 25) migrerV24versV25(s.monde);
+  // v26 : reliques, pas encore apparues ; leur apparition est planifiée (aussitôt si le jour 3 est passé).
+  if (s.version < 26) {
+    s.monde.reliques = reliquesAbsentes();
+    s.monde.stats = { ...statsV26(), ...s.monde.stats };
+  }
+  // v27 : fermes −40 % (28/11/2026). Rien à convertir : la production des planètes est recalculée ci-dessous.
   const monde = depuisDonnees(s.monde);
   // Après migration, les caches (production, énergie) sont recalculés.
   if (migree) for (const p of monde.planetes) if (!p.detruite) recalculer(monde, p);
   if (s.version < 15) apresMigrationV15(monde);
+  if (s.version < 26) planifierApparition(monde);
   return { monde, origineMs: s.origineMs ?? 0, enregistreeMs: s.enregistreeMs ?? 0 };
 }
 

@@ -8,6 +8,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
+  abandonnerPlanete,
   abriter,
   annulerOrdre,
   avancerJusqua,
@@ -257,6 +258,8 @@ export class Partie {
       }
       case 'paie':
         return ev.joueur === this.joueurId;
+      case 'apparitionReliques':
+        return true;
       default:
         return false;
     }
@@ -308,9 +311,11 @@ export class Partie {
         return placerOrdre(m, j, c.planete, c.sens, c.ressource, c.quantite, c.prix);
       case 'annulerOrdre':
         return entier(c.ordre) ? annulerOrdre(m, j, c.ordre) : invalide();
+      case 'abandonnerPlanete':
+        return entier(c.planete) ? abandonnerPlanete(m, j, c.planete) : invalide();
       case 'renommerPlanete': {
         const p = m.planetes[c.planete];
-        if (!entier(c.planete) || !p || p.proprietaire !== j) return { ok: false, raison: 'planète invalide' };
+        if (!entier(c.planete) || !p || p.detruite || p.proprietaire !== j) return { ok: false, raison: 'planète invalide' };
         const nom = typeof c.nom === 'string' ? c.nom.trim().slice(0, 24) : '';
         if (!nom) return { ok: false, raison: 'nom vide' };
         p.nom = nom;

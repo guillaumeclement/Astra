@@ -1,8 +1,8 @@
 /**
  * Production d'unités. Le panneau Chantier regroupe trois onglets : chantier
  * spatial (vaisseaux), caserne (troupes au sol) et tour des arcanes (maîtres
- * magiciens, et lanceurs de sorts formés par eux). Le panneau Défense montre
- * les défenses du chantier spatial.
+ * magiciens et unités à sort, tous formés par les maîtres). Le panneau Défense
+ * montre les défenses du chantier spatial.
  */
 import { useState, type ReactNode } from 'react';
 import {
@@ -42,7 +42,7 @@ import { manquants } from './Batiments.tsx';
 
 /** `unites` : vaisseaux, troupes et unités magiques, en onglets ; `defenses` : le panneau Défense. */
 type Mode = 'unites' | 'defenses';
-type Atelier = 'chantierSpatial' | 'caserne' | 'tourArcanes';
+export type Atelier = 'chantierSpatial' | 'caserne' | 'tourArcanes';
 
 const SORTS: Record<Sort, string> = {
   envoutement: 'Avant le combat : vole pour de bon une unité mobile adverse (jamais un léviathan).',
@@ -79,6 +79,11 @@ const SANS_ATELIER: Record<Atelier, string> = {
 /** Onglet retenu d'une ouverture du panneau à l'autre. */
 let dernierOnglet: Atelier = 'chantierSpatial';
 
+/** L'onglet sur lequel s'ouvrira le panneau (depuis l'aperçu). */
+export function choisirOngletChantier(a: Atelier): void {
+  dernierOnglet = a;
+}
+
 export function Chantier({ mode, suite }: { mode: Mode; suite?: ReactNode }) {
   const { etat, planete } = useJeu();
   const t = useHorloge();
@@ -86,8 +91,11 @@ export function Chantier({ mode, suite }: { mode: Mode; suite?: ReactNode }) {
   const [onglet, setOnglet] = useState<Atelier>(dernierOnglet);
   const atelierVu: Atelier = mode === 'defenses' ? 'chantierSpatial' : onglet;
   const ids: IdUnite[] = mode === 'defenses' ? IDS_DEFENSES : UNITES[onglet];
-  // Troupes et unités magiques partagent la file de la caserne.
-  const fileBrute = atelierVu === 'chantierSpatial' ? planete.chantier : planete.caserne;
+  // La tour forme tout dans la file des arcanes ; des maîtres commandés avant le 28/11/2026 finissent dans celle de la caserne.
+  const fileBrute =
+    atelierVu === 'chantierSpatial' ? planete.chantier
+    : atelierVu === 'caserne' || planete.caserne.some((l) => l.unite === 'maitreMagicien') ? planete.caserne
+    : [];
   const sansAtelier = planete.batiments[atelierVu] === 0;
   const choisir = (a: Atelier): void => {
     dernierOnglet = a;
@@ -135,7 +143,7 @@ export function Chantier({ mode, suite }: { mode: Mode; suite?: ReactNode }) {
   );
 }
 
-/** Maîtres magiciens en position : ce sont eux qui forment les lanceurs de sorts (la tour seule, sans eux, forme lentement). */
+/** Maîtres magiciens en position : ce sont eux qui forment les unités de la tour, maîtres compris (la tour seule, sans eux, forme lentement). */
 function Maitres({ planete }: { planete: Planete }) {
   const n = maitresEnPosition(planete);
   const abri = planete.abri.maitreMagicien ?? 0;
@@ -247,7 +255,7 @@ function CarteUnite(props: { id: IdUnite; def: DefUnite; possedes: number; stock
           {SORTS_DE_COMBAT.has(def.sort) && ' Les exorcistes n’y font rien.'}
         </p>
       )}
-      {id === 'maitreMagicien' && <p className="carte-description">En position, forme les lanceurs de sorts : {facteur(MAGIE.formationParMaitre)} par maître, {facteur(MAGIE.formationSansMaitre)} sans maître.</p>}
+      {id === 'maitreMagicien' && <p className="carte-description">En position, forme les unités de la tour, maîtres compris : {facteur(MAGIE.formationParMaitre)} par maître, {facteur(MAGIE.formationSansMaitre)} sans maître.</p>}
       <dl className="stats">
         {(!def.sort || def.attaque > 0) && (
           <div>

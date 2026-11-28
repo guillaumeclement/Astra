@@ -7,8 +7,8 @@
  * - Défenses : le résultat est celui du combat. Les remises en état qui le
  *   suivent (`REGLES.reconstructionDefenses`) ne sont pas comptées : elles
  *   faisaient croire à un combat perdu (16 tourelles → 11 après une victoire).
- * - Débris : `REGLES.tauxDebris` du métal et du cristal des vaisseaux détruits
- *   (pas des défenses, pas des unités passées à l'adversaire).
+ * - Débris : `REGLES.tauxDebris` du coût des unités mobiles détruites, crédits
+ *   exceptés (pas des défenses, pas des unités passées à l'adversaire).
  * - Butin (si l'attaquant gagne) : `REGLES.tauxPillage` des ressources
  *   pillables, dans la limite de la soute libre des survivants.
  * - Piratage : avec plus de hackers que le défenseur, `REGLES.tauxPiratage` de
@@ -20,7 +20,7 @@
 import { Rng } from './aleatoire.ts';
 import { combattre, groupesCombat, type EtapeCombat, type NiveauxMagie } from './combat.ts';
 import { DEFENSES, PILLABLES, REGLES, RESSOURCES, SORTS_ALEATOIRES, URANIUM, VAISSEAUX, res, type IdDefense, type IdRecherche, type IdUnite, type IdVaisseau, type Res } from './contenu.ts';
-import { capaciteLibre, pillable, total, uraniumMunitions, valeur } from './economie.ts';
+import { ajouterDebrisDe, capaciteLibre, pillable, total, uraniumMunitions, valeur } from './economie.ts';
 import type { Camp, Defenses, JournalMagie, Joueur, Vaisseaux } from './types.ts';
 
 /** Technologies qui comptent dans un combat. */
@@ -192,7 +192,5 @@ export function simulerCombat(e: EntreeSimulation): ResultatSimulation {
 
 function ajouterDebris(debris: Res, unite: IdUnite, estDefense: boolean, perdus: number): void {
   if (estDefense || perdus <= 0) return;
-  const cout = VAISSEAUX[unite as IdVaisseau].cout;
-  debris.metal += perdus * cout.metal * REGLES.tauxDebris;
-  debris.cristal += perdus * cout.cristal * REGLES.tauxDebris;
+  ajouterDebrisDe(debris, VAISSEAUX[unite as IdVaisseau].cout, perdus);
 }

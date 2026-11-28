@@ -14,6 +14,7 @@ import { installerPlanetePrincipale, planeteEn, planifier } from './monde.ts';
 import { penser } from './bots/ia.ts';
 import { abandonner, veutAbandonner } from './bots/cycle.ts';
 import { supprimerJoueur } from './suppression.ts';
+import { apparitionReliques } from './reliques.ts';
 import { prochainReveil } from './bots/emploiDuTemps.ts';
 import { HEURE, MINUTE } from './temps.ts';
 import type { Evenement, Monde } from './types.ts';
@@ -169,6 +170,10 @@ function traiter(m: Monde, ev: Evenement): void {
 
     case 'suppressionJoueur':
       supprimerJoueur(m, m.joueurs[ev.joueur]);
+      return;
+
+    case 'apparitionReliques':
+      apparitionReliques(m, ev.reliques);
       return;
 
     case 'reveilBot': {

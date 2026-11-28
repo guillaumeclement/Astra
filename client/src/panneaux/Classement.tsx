@@ -1,8 +1,12 @@
-/** Classements des joueurs (points, militaire, économie), page par page (par défaut, celle du joueur). */
+/**
+ * Classements des joueurs (points, militaire, économie), page par page (par défaut, celle du joueur),
+ * et les sept reliques de l'univers : qui les détient, et où.
+ */
 import { useEffect, useState } from 'react';
-import type { VueClassement } from '@protocole';
+import { RELIQUES, RESSOURCES } from '@moteur';
+import type { VueClassement, VueEtat } from '@protocole';
 import { api } from '../api.ts';
-import { Onglets, Panneau, Statut } from '../composants.tsx';
+import { NOM_RESSOURCE, Onglets, Panneau, Relique, Statut } from '../composants.tsx';
 import { coord, nombre } from '../format.ts';
 import { Icone } from '../icones.tsx';
 import { useJeu } from '../jeu.tsx';
@@ -16,12 +20,13 @@ const COLONNE: Record<TypeClassement, { libelle: string; aide?: string }> = {
 };
 
 export function Classement() {
-  const { voirSysteme } = useJeu();
-  const [type, setType] = useState<TypeClassement>('points');
+  const { voirSysteme, etat } = useJeu();
+  const [type, setType] = useState<TypeClassement | 'reliques'>('points');
   const [page, setPage] = useState<number | undefined>(undefined);
   const [vue, setVue] = useState<VueClassement | null>(null);
 
   useEffect(() => {
+    if (type === 'reliques') return;
     let actif = true;
     api.classement(type, page).then((v) => actif && setVue(v), () => undefined);
     return () => {
@@ -34,9 +39,10 @@ export function Classement() {
   return (
     <Panneau
       titre="Classement"
-      sousTitre={vue ? `${nombre(vue.total)} joueurs` : 'Chargement…'}
+      sousTitre={type === 'reliques' ? undefined : vue ? `${nombre(vue.total)} joueurs` : 'Chargement…'}
       actions={
-        vue && (
+        vue &&
+        type !== 'reliques' && (
           <div className="pagination">
             <button className="bouton-icone" aria-label="Page précédente" disabled={vue.page <= 1} onClick={() => setPage(vue.page - 1)}>
               <Icone nom="gauche" />
@@ -61,34 +67,87 @@ export function Classement() {
           { id: 'points', libelle: 'Points' },
           { id: 'militaire', libelle: 'Militaire' },
           { id: 'economie', libelle: 'Économie' },
+          { id: 'reliques', libelle: 'Reliques' },
         ]}
       />
-      <table className="tableau classement">
-        <thead>
-          <tr>
-            <th className="num">#</th>
-            <th>Joueur</th>
-            <th className="num" title={COLONNE[vue?.type ?? type].aide}>
-              {COLONNE[vue?.type ?? type].libelle}
-            </th>
-            <th>Planète mère</th>
-            <th className="num">Planètes</th>
-          </tr>
-        </thead>
-        <tbody>
-          {vue?.lignes.map((l) => (
-            <tr key={l.id} className={l.statut === 'moi' ? 'ligne-moi' : l.statut === 'inactif' ? 'ligne-inactif' : ''} onClick={() => voirSysteme(l.coord.g, l.coord.s)}>
-              <td className="num">{nombre(l.rang)}</td>
-              <td>
-                {l.nom} <Statut statut={l.statut} />
-              </td>
-              <td className="num">{nombre(l.points)}</td>
-              <td className="texte-faible">{coord(l.coord)}</td>
-              <td className="num">{l.planetes}</td>
+      {type === 'reliques' ? (
+        <TableauReliques reliques={etat.reliques} />
+      ) : (
+        <table className="tableau classement">
+          <thead>
+            <tr>
+              <th className="num">#</th>
+              <th>Joueur</th>
+              <th className="num" title={COLONNE[vue?.type ?? type].aide}>
+                {COLONNE[vue?.type ?? type].libelle}
+              </th>
+              <th>Planète mère</th>
+              <th className="num">Planètes</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {vue?.lignes.map((l) => (
+              <tr key={l.id} className={l.statut === 'moi' ? 'ligne-moi' : l.statut === 'inactif' ? 'ligne-inactif' : ''} onClick={() => voirSysteme(l.coord.g, l.coord.s)}>
+                <td className="num">{nombre(l.rang)}</td>
+                <td>
+                  {l.nom} <Statut statut={l.statut} />
+                </td>
+                <td className="num">{nombre(l.points)}</td>
+                <td className="texte-faible">{coord(l.coord)}</td>
+                <td className="num">{l.planetes}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </Panneau>
+  );
+}
+
+/** Les sept reliques : la ressource, son détenteur, sa planète, le bonus (davantage pour qui les a toutes). */
+function TableauReliques({ reliques }: { reliques: VueEtat['reliques'] }) {
+  const { voirSysteme } = useJeu();
+  const detenteurs = new Set(reliques.map((x) => x.detenteur?.id));
+  const complet = reliques.length === RESSOURCES.length && detenteurs.size === 1 && !detenteurs.has(undefined);
+  const bonus = Math.round(100 * (complet ? RELIQUES.bonusComplet : RELIQUES.bonus));
+  return (
+    <table className="tableau classement reliques">
+      <thead>
+        <tr>
+          <th>Relique</th>
+          <th>Détenteur</th>
+          <th>Planète</th>
+          <th className="num">Production</th>
+        </tr>
+      </thead>
+      <tbody>
+        {reliques.map((x) => (
+          <tr
+            key={x.ressource}
+            className={x.detenteur?.statut === 'moi' ? 'ligne-moi' : x.detenteur?.statut === 'inactif' ? 'ligne-inactif' : ''}
+            onClick={x.planete ? () => voirSysteme(x.planete!.coord.g, x.planete!.coord.s) : undefined}
+          >
+            <td>
+              <Relique r={x.ressource} /> {NOM_RESSOURCE[x.ressource]}
+            </td>
+            {x.detenteur && x.planete ? (
+              <>
+                <td>
+                  {x.detenteur.nom} <Statut statut={x.detenteur.statut} />
+                </td>
+                <td className="texte-faible">
+                  {x.planete.nom} {coord(x.planete.coord)}
+                </td>
+              </>
+            ) : (
+              <td colSpan={2} className="texte-faible">
+                Pas encore apparue
+              </td>
+            )}
+            <td className="num">+{bonus} %</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

@@ -649,6 +649,28 @@ select:focus {
   color: #8fe3a8;
 }
 
+.relique {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid var(--credits);
+  background: rgba(243, 201, 105, 0.1);
+  box-shadow: 0 0 6px rgba(243, 201, 105, 0.4);
+  vertical-align: middle;
+  flex: none;
+}
+
+.tableau.reliques .relique {
+  margin-right: 6px;
+}
+
+.tableau.reliques td:first-child {
+  white-space: nowrap;
+}
+
 .onglets {
   display: flex;
   gap: 6px;
@@ -855,6 +877,20 @@ select:focus {
 .renommer {
   display: flex;
   gap: 8px;
+}
+
+.confirmer-abandon {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 10px;
+  font-size: 0.88rem;
+}
+
+.bouton.bouton-danger {
+  border-color: var(--rouge);
+  color: var(--rouge);
 }
 
 .stocks {

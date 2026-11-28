@@ -7,7 +7,7 @@
  */
 import type { Rng } from './aleatoire.ts';
 import type { FileEvenements } from './fileEvenements.ts';
-import type { IdAgent, IdBatiment, IdDefense, IdEchangeable, IdMissile, IdRecherche, IdUnite, IdVaisseau, Res } from './contenu.ts';
+import type { IdAgent, IdBatiment, IdDefense, IdEchangeable, IdMissile, IdRecherche, IdRessource, IdUnite, IdVaisseau, Res } from './contenu.ts';
 import type { IdProfil } from './bots/profils.ts';
 
 export interface Coord {
@@ -331,6 +331,8 @@ export interface MessageCombat {
   munitions?: Record<Camp, { uranium: number; bonus: number }>;
   /** Dégâts arrêtés par les dômes de bouclier du défenseur, tous rounds confondus. */
   dome?: number;
+  /** Reliques passées à l'attaquant (il a gagné sur une planète qui en portait). */
+  reliques?: IdRessource[];
 }
 
 /** Duel de hackers d'une attaque : crédits virés de la cible vers la planète de départ. */
@@ -411,7 +413,9 @@ export type Evenement =
   | { t: number; type: 'retourReseau'; reseau: number }
   | { t: number; type: 'rafle'; planete: number }
   | { t: number; type: 'paie'; joueur: number }
-  | { t: number; type: 'suppressionJoueur'; joueur: number };
+  | { t: number; type: 'suppressionJoueur'; joueur: number }
+  /** Sans `reliques` : toutes celles qui ne sont pas encore apparues ; sinon celles-là (nouvel essai de placement). */
+  | { t: number; type: 'apparitionReliques'; reliques?: IdRessource[] };
 
 export interface ConfigMonde {
   graine: number;
@@ -516,6 +520,10 @@ export interface Stats {
   alertesEspionnage: number;
   /** Bâtiments que les bots ont mis en file (ou lancés) au-delà du premier de leur réveil, payables d'avance. */
   fileRemplie: number;
+  /** Reliques gagnées au combat ; reliques replacées chez un bot (apparition, ou détenteur retiré de l'univers) ; sondes des bots vers une relique. */
+  reliquesVolees: number;
+  reliquesPlacees: number;
+  sondesReliques: number;
 }
 
 export interface Monde {
@@ -541,6 +549,8 @@ export interface Monde {
   prochainIdFlotte: number;
   prochainIdMessage: number;
   bourse: Bourse;
+  /** Planète qui porte la relique de chaque ressource (null : pas encore apparue). */
+  reliques: Record<IdRessource, number | null>;
   stats: Stats;
 }
 

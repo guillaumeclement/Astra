@@ -125,7 +125,7 @@ export function Simulateur() {
   const aPiller = total(pillable(ressources));
   const manqueSoute = Math.max(0, aPiller - resultat.soute);
   const cargosEnPlus = Math.ceil(manqueSoute / capaciteCargo({ cargo: 1 }, tA.soutes));
-  const recycleurs = Math.ceil((resultat.debris.metal + resultat.debris.cristal) / capaciteCargo({ recycleur: 1 }, tA.soutes));
+  const recycleurs = Math.ceil(total(resultat.debris) / capaciteCargo({ recycleur: 1 }, tA.soutes));
   const gains = valeur(resultat.butin) + resultat.pirates;
   const bilan = gains - resultat.pertes.attaquant;
 
@@ -263,7 +263,7 @@ export function Simulateur() {
                 <div>
                   <dt>Débris</dt>
                   <dd>
-                    {resultat.debris.metal + resultat.debris.cristal > 0 ? (
+                    {total(resultat.debris) > 0 ? (
                       <>
                         <Cout cout={arrondi(resultat.debris)} /> · {nombre(recycleurs)} recycleur{recycleurs > 1 ? 's' : ''}
                       </>

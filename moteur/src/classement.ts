@@ -5,7 +5,7 @@
  * des ressources.
  */
 import { AGENTS, DEFENSES, MISSILES, REGLES, res, RESSOURCES, VAISSEAUX, VALEUR, type IdVaisseau } from './contenu.ts';
-import { entrees, sommeCouts, total } from './economie.ts';
+import { entrees, reliquesDe, sommeCouts, total } from './economie.ts';
 import type { Joueur, Monde, Vaisseaux } from './types.ts';
 
 /** Points d'un joueur, hors flottes en vol (rapide : ne parcourt que ses planètes). */
@@ -35,10 +35,11 @@ export function inactifVisible(m: Monde, j: Joueur): boolean {
 /**
  * La cible est-elle protégée contre cet agresseur (protection des débutants) ?
  * Oui si elle a moins de 20 % de ses points, sous un plafond qui suit la
- * vitesse de l'économie, et qu'elle n'est pas signalée inactive.
+ * vitesse de l'économie, qu'elle n'est pas signalée inactive et qu'elle ne
+ * détient aucune relique.
  */
 export function protegeDe(m: Monde, agresseur: Joueur, cible: Joueur): boolean {
-  if (agresseur === cible || inactifVisible(m, cible)) return false;
+  if (agresseur === cible || inactifVisible(m, cible) || reliquesDe(m, cible).length > 0) return false;
   const { ratio, plafond } = REGLES.protectionDebutants;
   const points = pointsApprox(m, cible);
   return points < plafond * m.config.vitesseEco && points < ratio * pointsApprox(m, agresseur);
@@ -55,7 +56,7 @@ function coutMilitaire(v: Vaisseaux): number {
 }
 
 /** Points militaires d'un joueur, hors flottes en vol : vaisseaux de combat, troupes, défenses et missiles. */
-function pointsMilitaires(m: Monde, j: Joueur): number {
+export function pointsMilitaires(m: Monde, j: Joueur): number {
   let s = 0;
   for (const id of j.planetes) {
     const p = m.planetes[id];

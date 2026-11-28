@@ -1,0 +1,10 @@
+[
+  { "ecran": { "largeur": 1440, "hauteur": 900, "mobile": false }, "aller": "http://localhost:8090/", "attente": 9000, "capture": "q0-apercu.png" },
+  { "js": "[...document.querySelectorAll('.nav-bouton')].find((b) => b.textContent.includes('Classement')).click()", "attente": 1200 },
+  { "js": "[...document.querySelectorAll('.onglets button')].find((b) => b.textContent.includes('Reliques')).click()", "attente": 800, "capture": "q1-classement-reliques.png" },
+  { "js": "[...document.querySelectorAll('.tableau.reliques tbody tr')].find((tr) => !tr.classList.contains('ligne-moi')).click()", "attente": 1800, "capture": "q2-systeme.png" },
+  { "js": "[...document.querySelectorAll('.nav-bouton')].find((b) => b.textContent.includes('Messages')).click()", "attente": 1200 },
+  { "js": "document.querySelector('.message-entete').click()", "attente": 800, "capture": "q3-rapport.png" },
+  { "ecran": { "largeur": 390, "hauteur": 844, "mobile": true }, "js": "[...document.querySelectorAll('.nav-bouton')].find((b) => b.textContent.includes('Classement')).click()", "attente": 1200 },
+  { "js": "[...document.querySelectorAll('.onglets button')].find((b) => b.textContent.includes('Reliques')).click()", "attente": 800, "capture": "q4-reliques-mobile.png" }
+]

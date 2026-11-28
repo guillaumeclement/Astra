@@ -13,6 +13,7 @@ import type {
   Missiles,
   IdEchangeable,
   IdRecherche,
+  IdRessource,
   IdUnite,
   Joueur,
   Message,
@@ -83,6 +84,13 @@ export interface VueReseau {
   pertes: number;
 }
 
+/** Relique d'une ressource, information publique : la planète qui la porte et son détenteur (null : pas encore apparue). */
+export interface VueRelique {
+  ressource: IdRessource;
+  planete: { id: number; nom: string; coord: Coord } | null;
+  detenteur: { id: number; nom: string; statut: StatutJoueur } | null;
+}
+
 export interface VueEtat {
   version: number;
   t: number;
@@ -112,6 +120,7 @@ export interface VueEtat {
   flottes: VueFlotte[];
   menaces: VueMenace[];
   reseaux: VueReseau[];
+  reliques: VueRelique[];
 }
 
 /** Toute la galaxie en une fois (≈ 100 Ko pour 1000 joueurs) : pour la carte. */
@@ -130,7 +139,8 @@ export interface VueCarte {
 
 export interface VuePosition {
   p: number;
-  planete: { id: number; nom: string; temperature: number; proprietaire: VueJoueurPublic } | null;
+  /** `reliques` : celles que porte la planète. */
+  planete: { id: number; nom: string; temperature: number; proprietaire: VueJoueurPublic; reliques?: IdRessource[] } | null;
   debris: Res | null;
   /** Gisements rares de la position (connus même si elle est libre). */
   gisements: Gisements;
@@ -230,6 +240,8 @@ export type Commande =
   | { action: 'corrompre'; planete: number; cible: Coord; nb: number }
   | { action: 'rappelReseau'; reseau: number }
   | { action: 'renommerPlanete'; planete: number; nom: string }
+  /** Une colonie (pas la planète mère) disparaît avec tout ce qu'elle contient. */
+  | { action: 'abandonnerPlanete'; planete: number }
   | { action: 'ordre'; planete: number; sens: Ordre['sens']; ressource: IdEchangeable; quantite: number; prix: number }
   | { action: 'annulerOrdre'; ordre: number };
 

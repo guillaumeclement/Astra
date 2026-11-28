@@ -73,11 +73,13 @@ import {
 } from '../commandes.ts';
 import { espionsPourPlafond, maxReseaux, tauxParEspion } from '../espions.ts';
 import { puissance } from '../combat.ts';
-import { inactifVisible, pointsApprox, protegeDe } from '../classement.ts';
+import { inactifVisible, pointsApprox, pointsMilitaires, protegeDe } from '../classement.ts';
 import {
   absorberMissiles,
+  ajouterDebrisDe,
   atelierDe,
   attenteArcanes,
+  bonusDeReliques,
   capaciteCargo,
   capaciteLibre,
   consoEnergie,
@@ -110,6 +112,7 @@ import {
   prodFusion,
   prodProducteur,
   productionHoraire,
+  reliquesDe,
   RESSOURCES_LOCALES,
   rythmeArcanes,
   sommeCouts,
@@ -121,6 +124,7 @@ import {
 import { consommation, distance, dureeVol, vitesseFlotte } from '../galaxie.ts';
 import { cleCoord, cleSysteme, coordDeCle, emplacementLibre, gisementsEn, maxFlottes, maxPlanetes, planeteEn, temperatureEn } from '../monde.ts';
 import { HEURE, JOUR } from '../temps.ts';
+import { reliquesSur } from '../reliques.ts';
 import { compositionDuBot, lanceurDeSorts, PROFILS, ressourcesRaresUtiles, type Composition, type Profil } from './profils.ts';
 import type { Coord, EtatBot, Ferme, Flotte, Joueur, LotChantier, Missiles, Monde, Planete, Rapport, Vaisseaux } from '../types.ts';
 
@@ -275,6 +279,7 @@ export function penser(m: Monde, j: Joueur, avantLongueAbsence: boolean): number
   // Sondes après une frappe de missiles, sur l'origine des attaques reçues, puis sur de nouvelles cibles.
   const sondesFrappes = frapperDefenses(ctx);
   const sondesRiposte = riposter(ctx);
+  viserReliques(ctx);
   const sondesCibles = bot.rng.chance(profil.corruption?.sondage ?? profil.agressivite) ? espionner(ctx) : null;
   recycler(ctx);
   coloniser(ctx);
@@ -507,6 +512,8 @@ function classerBatiments(ctx: Ctx, p: Planete, b: Record<IdBatiment, number>, b
     const r = PRODUCTEURS[id].ressource;
     const n = b[id];
     const gain = (prodProducteur(id, n + 1, p) - prodProducteur(id, n, p)) * prixDe(ctx.m, r) * utilite(ctx, r, p);
+    // Une ressource dont il a assez (nourriture) : pas même en dernier recours, sinon il remplit sa file de fermes.
+    if (gain <= 0) continue;
     const roi = gain / valeur(coutNiveau(BATIMENTS[id], n + 1));
     options.push([id, id === 'extracteurH' ? roi * profil.poidsHydrogene : id === 'comptoir' ? roi * (profil.corruption?.poidsComptoir ?? 1) : roi]);
     reference = Math.max(reference, roi);
@@ -736,7 +743,8 @@ function acheterUnites(ctx: Ctx, p: Planete, reserve: Res | null, credits: numbe
   const recent = bot.derniereAttaqueSubie !== null && m.t - bot.derniereAttaqueSubie < 2 * JOUR;
   // Souvent pillé (raids subis par jour de jeu) : il renforce ses défenses durablement, pas seulement après une attaque.
   const pression = Math.min(2, j.bilan.raidsSubis / Math.max(1, (m.t - j.arrivee) / JOUR));
-  const menace = (recent ? 2 : 1) * (1 + pression);
+  // Une planète qui porte une relique est la cible de tout l'univers.
+  const menace = (recent ? 2 : 1) * (1 + pression) * (reliquesSur(m, p).length > 0 ? MENACE_RELIQUE : 1);
 
   if (p.batiments.centreEspionnage > 0) acheterHackers(ctx, p, budget, recent ? 3 : 1);
   if (p.batiments.centreEspionnage > 0) acheterEspions(ctx, p, budget);
@@ -754,8 +762,10 @@ function acheterUnites(ctx: Ctx, p: Planete, reserve: Res | null, credits: numbe
     const compte = (id: IdVaisseau): boolean => VAISSEAUX[id].terrestre === true && !(avecMagie && lanceurDeSorts(id));
     for (const [id, n] of entrees(p.vaisseaux)) if (compte(id)) garnison[id] = n;
     for (const [id, n] of entrees(p.abri)) if (compte(id)) garnison[id] = (garnison[id] ?? 0) + n;
-    const plafond = 1000 * (1 + ctx.progression) ** 2 * (1 + profil.partGarnison * 10);
-    if (valeur(sommeCouts(garnison, VAISSEAUX)) < plafond) {
+    // ×2 le 28/11/2026 (1 000 avant) : 53 à 73 % des planètes avec caserne étaient à leur plafond au jour 180 à ×8,
+    // avec 4 à 8 M de nourriture en stock.
+    const plafond = 2000 * (1 + ctx.progression) ** 2 * (1 + profil.partGarnison * 10);
+    if (valeurPourPlafond(garnison) < plafond) {
       // Le mana ne sert qu'à la recherche (servie avant) et aux unités magiques : la garnison
       // dispose de tout le stock. Sinon le mana acheté pour elle ne suffirait jamais (5 % du stock).
       const budgetGarnison = multiplier(budget, profil.partGarnison);
@@ -777,7 +787,8 @@ function acheterUnites(ctx: Ctx, p: Planete, reserve: Res | null, credits: numbe
   if (p.batiments.chantierSpatial === 0) return;
 
   // Les profils offensifs gardent quelques sondes sur leur planète principale ; le corrupteur, beaucoup.
-  if ((profil.agressivite >= 0.3 || profil.corruption) && p.id === j.planetes[0]) {
+  // Les autres aussi, dès qu'une relique est en vue dans leur galaxie.
+  if ((profil.agressivite >= 0.3 || profil.corruption || reliquesEnVue(ctx).length > 0) && p.id === j.planetes[0]) {
     const manque = (profil.corruption?.sondesGardees ?? 6) - (p.vaisseaux.sonde ?? 0) - enProduction(p, 'sonde');
     if (manque > 0 && prerequisOk(j, p, VAISSEAUX.sonde.prerequis)) {
       const nb = Math.min(manque, nbAchetable(VAISSEAUX.sonde.cout, budget, 1));
@@ -792,6 +803,23 @@ function acheterUnites(ctx: Ctx, p: Planete, reserve: Res | null, credits: numbe
   if (defenseDabord) acheterSelon(ctx, p, ctx.composition.defense, DEFENSES, p.defenses, multiplier(budget, partDefense));
   acheterSelon(ctx, p, ctx.composition.flotte, VAISSEAUX, p.vaisseaux, multiplier(budget, profil.partMilitaire));
   if (!defenseDabord) acheterSelon(ctx, p, ctx.composition.defense, DEFENSES, p.defenses, multiplier(budget, partDefense));
+}
+
+/**
+ * La nourriture des unités a triplé le 28/11/2026 : le plafond de garnison et les proportions des
+ * compositions la comptent à son ancien prix (un tiers). Sans cela, l'infanterie, chère en
+ * nourriture, tombait de 40 % : sa part en valeur restait la même pour une unité 2,2 fois plus chère.
+ */
+const NOURRITURE_ANCIEN_PRIX = 1 / 3;
+
+/** Valeur d'un coût, la nourriture comptée à son ancien prix (NOURRITURE_ANCIEN_PRIX). */
+function valeurAncienne(cout: Res): number {
+  return valeur(cout) - (1 - NOURRITURE_ANCIEN_PRIX) * cout.nourriture * VALEUR.nourriture;
+}
+
+/** Valeur d'une garnison face à son plafond, la nourriture à son ancien prix. */
+function valeurPourPlafond(garnison: Vaisseaux): number {
+  return valeurAncienne(sommeCouts(garnison, VAISSEAUX));
 }
 
 /**
@@ -1022,7 +1050,8 @@ function acheterSelon<K extends IdUnite>(
   let sommeValeurs = 0;
   for (const [id, poids] of entrees(composition)) {
     if (!prerequisOk(ctx.j, p, defs[id].prerequis)) continue;
-    const v = ((presents[id] ?? 0) + enProduction(p, id)) * valeur(defs[id].cout);
+    // Les parts se comptent en valeur, la nourriture à son ancien prix (voir NOURRITURE_ANCIEN_PRIX).
+    const v = ((presents[id] ?? 0) + enProduction(p, id)) * valeurAncienne(defs[id].cout);
     dispo.push({ id, poids, valeur: v });
     sommePoids += poids;
     sommeValeurs += v;
@@ -1362,13 +1391,102 @@ function espionner(ctx: Ctx): number | null {
   return derniereArrivee;
 }
 
+// ── Reliques ────────────────────────────────────────────────────────────────
+
+/** Jours de surcroît de production qu'un bot prête à une relique : il les convoite fort. */
+const ATTRAIT_RELIQUE = 3;
+/** Même sans production de sa ressource, une relique vaut au moins ce multiple de son seuil de raid. */
+const RELIQUE_MIN = 10;
+/** Une relique se vise à cette distance au plus de sa base des raids (en systèmes). */
+const RAYON_RELIQUE = 50;
+/** Pas de nouvelles sondes tant que le dernier rapport sert encore pour un raid (voir `piller`). */
+const RELIQUE_RESONDAGE = 3 * HEURE;
+/** Une relique trop défendue pour sa flotte, à la dernière vue, n'est sondée à nouveau qu'après ce délai. */
+const RELIQUE_HORS_DE_PORTEE = 24 * HEURE;
+/** Sur une planète qui porte une relique, défenses et défense magique comme sous une menace triple. */
+const MENACE_RELIQUE = 3;
+/**
+ * Il ne sonde pas une relique dont le détenteur a plus que ce multiple de ses points militaires :
+ * hors de sa portée, elle ne lui coûterait que des sondes (et des alertes au détenteur).
+ */
+const ECART_MILITAIRE_RELIQUE = 2;
+
+/** Planètes qui portent une relique qu'il n'a pas, à portée de sa base des raids (leur position est publique). */
+function reliquesEnVue(ctx: Ctx): Planete[] {
+  const { m, j } = ctx;
+  const { g, s } = ctx.origineRaids.coord;
+  const vues = new Set<Planete>();
+  for (const r of RESSOURCES) {
+    const id = m.reliques[r];
+    if (id === null) continue;
+    const p = m.planetes[id];
+    if (!p.detruite && p.proprietaire !== j.id && p.coord.g === g && Math.abs(p.coord.s - s) <= RAYON_RELIQUE) vues.add(p);
+  }
+  return [...vues];
+}
+
+/**
+ * Ce que vaudraient pour lui les reliques de cette planète : le surcroît de production qu'elles
+ * lui donneraient (bonus complet compris, s'il les avait alors toutes), sur ATTRAIT_RELIQUE jours.
+ */
+function valeurReliques(ctx: Ctx, cible: Planete): number {
+  const { m, j } = ctx;
+  const sur = reliquesSur(m, cible);
+  if (sur.length === 0) return 0;
+  const miennes = reliquesDe(m, j);
+  const avant = bonusDeReliques(miennes);
+  const apres = bonusDeReliques([...miennes, ...sur]);
+  let v = 0;
+  for (const r of RESSOURCES) {
+    const ajout = (apres[r] ?? 0) - (avant[r] ?? 0);
+    if (ajout <= 0) continue;
+    let debit = 0;
+    for (const p of ctx.planetes) debit += Math.max(0, p.prodParSec[r]);
+    // Production sans les reliques qu'il a déjà, puis le surcroît.
+    v += (ajout * debit * JOUR * VALEUR[r]) / (1 + (avant[r] ?? 0));
+  }
+  return Math.max(RELIQUE_MIN * ctx.seuilRaid * sur.length, v * ATTRAIT_RELIQUE);
+}
+
+/**
+ * Sonde la plus proche des planètes à relique à sa portée (RAYON_RELIQUE) : tous les bots les
+ * convoitent, quel que soit leur profil. Pas celles dont le détenteur le surclasse au classement
+ * militaire (ECART_MILITAIRE_RELIQUE). Une par réveil, et pas tant que son dernier rapport sert
+ * encore pour un raid, ni, s'il la montrait hors de portée de sa flotte, avant RELIQUE_HORS_DE_PORTEE.
+ * Le raid suit à un réveil où le rapport est encore frais (voir `piller`) : il ne reste pas connecté
+ * pour l'attendre, sinon il enchaînerait les sondes d'une relique à l'autre.
+ */
+function viserReliques(ctx: Ctx): void {
+  const { m, j } = ctx;
+  const cibles = reliquesEnVue(ctx);
+  if (cibles.length === 0) return;
+  const base = ctx.origineRaids;
+  const force = puissance(j, flotteDeCombat(base.vaisseaux));
+  const mesPoints = pointsMilitaires(m, j);
+  let choix: Planete | null = null;
+  for (const cible of cibles) {
+    if (ctx.sondees.has(cible.id)) continue;
+    // Le classement militaire est public : il compte ses flottes en vol, que l'on ne compte ici d'aucun côté.
+    if (pointsMilitaires(m, m.joueurs[cible.proprietaire]) > ECART_MILITAIRE_RELIQUE * mesPoints) continue;
+    const connu = j.rapports.get(cible.id);
+    if (connu && connu.proprietaire === cible.proprietaire) {
+      const age = m.t - connu.t;
+      if (age < RELIQUE_RESONDAGE) continue;
+      const horsDePortee =
+        connu.vaisseaux !== undefined && connu.defenses !== undefined && ctx.profil.marge * puissance(j, connu.vaisseaux, connu.defenses, connu.dome ?? 0) > force;
+      if (horsDePortee && age < RELIQUE_HORS_DE_PORTEE) continue;
+    }
+    const cle = cleCoord(cible.coord);
+    if (ctx.miennes.some((f) => !f.enRetour && cleCoord(f.cible) === cle)) continue; // sondes ou attaque déjà en route
+    if (!choix || Math.abs(cible.coord.s - base.coord.s) < Math.abs(choix.coord.s - base.coord.s)) choix = cible;
+  }
+  if (choix && sonder(ctx, choix, m.t) !== null) m.stats.sondesReliques++;
+}
+
 /** Débris que laisseraient ces unités mobiles détruites (les défenses n'en laissent pas). */
 function debrisDe(v: Vaisseaux): Res {
   const d = res();
-  for (const [id, n] of entrees(v)) {
-    d.metal += n * VAISSEAUX[id].cout.metal * REGLES.tauxDebris;
-    d.cristal += n * VAISSEAUX[id].cout.cristal * REGLES.tauxDebris;
-  }
+  for (const [id, n] of entrees(v)) ajouterDebrisDe(d, VAISSEAUX[id].cout, n);
   return d;
 }
 
@@ -1429,6 +1547,8 @@ function piller(ctx: Ctx, retenues: ReadonlySet<number>): void {
       const risque = puissance(j, r.vaisseaux, r.defenses, r.dome ?? 0);
       const requis = profil.marge * risque;
       const butin = pillable(r.ressources);
+      // Ses reliques passent au vainqueur : il les convoite (voir `valeurReliques`).
+      const relique = valeurReliques(ctx, cible);
       // La part de la flotte de combat engagée (la puissance est proportionnelle au nombre d'unités).
       const part = partage && risque > 0 ? Math.min(1, (SURPLUS_RAID * requis) / Math.max(1, force)) : 1;
       const engagee = part < 1 ? fraction(combat, part) : combat;
@@ -1448,6 +1568,8 @@ function piller(ctx: Ctx, retenues: ReadonlySet<number>): void {
       let chasse = false;
       if (risque === 0 || (munissable ? forceAssaut * Math.sqrt(1 + URANIUM.bonusMunitions) : forceAssaut) >= requis) {
         envoi = composerRaid(origine.vaisseaux, assaut, total(butin), risque > 0, soutes);
+        // Rien à emporter ni personne en position : un seul vaisseau suffit à prendre la relique.
+        if (!envoi && relique > 0 && risque === 0) envoi = porteur(origine.vaisseaux);
         partiel = part < 1;
         if (envoi && risque > 0) embarquerMages(envoi, origine.vaisseaux, r, total(butin), soutes, j.recherches.arcanes);
         if (envoi) {
@@ -1466,7 +1588,8 @@ function piller(ctx: Ctx, retenues: ReadonlySet<number>): void {
             gain =
               pille +
               recycle +
-              pirate -
+              pirate +
+              relique -
               consommation(envoi, dist, 1) * VALEUR.hydrogene -
               (munitions ? uranium * prixDe(m, 'uranium') : 0);
           }
@@ -2323,7 +2446,11 @@ function utilite(ctx: Ctx, r: IdRessource, p: Planete): number {
   const saturation = (seuil: number): number => Math.max(0.05, 1 - stock / seuil);
   switch (r) {
     case 'nourriture':
-      return (0.4 + ctx.profil.partGarnison * 4) * saturation(4_000 * (1 + ctx.progression));
+      // Troupes, magie et agents : au-delà de deux jours de production en stock (au moins de quoi
+      // acheter, nourriture ×3 comprise), une ferme de plus ne sert à rien, et sans plancher. Avec le
+      // plancher de 5 %, la ferme, bon marché, restait rentable face aux mines chères : niveau 20 en
+      // médiane et 90 jours de production en stock au jour 180 à ×8.
+      return (0.4 + ctx.profil.partGarnison * 4) * Math.max(0, 1 - stock / Math.max(12_000 * (1 + ctx.progression), 2 * JOUR * p.prodParSec.nourriture));
     case 'credits':
       // Recherches, vaisseaux et troupes en consomment : une ressource de premier plan.
       return (0.9 + ctx.profil.partGarnison * 2) * saturation(10_000 * (1 + ctx.progression));
@@ -2352,6 +2479,8 @@ function mettreALAbri(ctx: Ctx): void {
   const { m, j, bot, planetes } = ctx;
   if (bot.competence < 0.5) return;
   for (const p of planetes) {
+    // À l'abri, rien ne défendrait sa relique : n'importe quel vaisseau la prendrait.
+    if (reliquesSur(m, p).length > 0) continue;
     const vaisseaux = aAbriter(ctx, p);
     if (nbUnites(vaisseaux) > 0) abriter(m, j.id, p.id, vaisseaux, true);
     definirAbriParDefaut(m, j.id, p.id, true);
@@ -2432,6 +2561,7 @@ function abriterApresEspionnage(ctx: Ctx, espionnees: ReadonlySet<number>): void
   if (bot.competence < COMPETENCE_VIGILANTE) return;
   for (const id of espionnees) {
     const p = m.planetes[id];
+    if (reliquesSur(m, p).length > 0) continue; // sa relique a besoin de sa flotte
     const vaisseaux = aAbriter(ctx, p);
     if (nbUnites(vaisseaux) > 0) {
       abriter(m, j.id, p.id, vaisseaux, true);

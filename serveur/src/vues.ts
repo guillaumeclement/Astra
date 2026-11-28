@@ -23,6 +23,7 @@ import {
   nbUnites,
   planeteEn,
   protegeDe,
+  reliquesSur,
   RESSOURCES,
   total,
   tresor,
@@ -130,6 +131,13 @@ export function vueEtat(partie: Partie): VueEtat {
     flottes,
     menaces,
     reseaux,
+    reliques: RESSOURCES.map((r) => {
+      const id = m.reliques[r];
+      const p = id === null ? null : m.planetes[id];
+      if (!p) return { ressource: r, planete: null, detenteur: null };
+      const d = m.joueurs[p.proprietaire];
+      return { ressource: r, planete: { id: p.id, nom: p.nom, coord: { ...p.coord } }, detenteur: { id: d.id, nom: d.nom, statut: statut(partie, d) } };
+    }),
   };
 }
 
@@ -183,6 +191,7 @@ export function vueSysteme(partie: Partie, g: number, s: number): VueSysteme | n
             nom: planete.nom,
             temperature: planete.temperature,
             proprietaire: vuePublique(partie, m.joueurs[planete.proprietaire]),
+            ...(reliquesSur(m, planete).length > 0 ? { reliques: reliquesSur(m, planete) } : {}),
           }
         : null,
       debris: champ ? arrondir(champ) : null,

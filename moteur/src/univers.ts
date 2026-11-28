@@ -5,6 +5,7 @@
  */
 import { creerBot } from './bots/creation.ts';
 import { creerJoueur, installerPlanetePrincipale, nouveauMonde, planifier } from './monde.ts';
+import { planifierApparition } from './reliques.ts';
 import type { ConfigMonde, Monde } from './types.ts';
 
 export const CONFIG_DEFAUT: ConfigMonde = {
@@ -24,7 +25,7 @@ export function creerUnivers(options: Partial<ConfigMonde> = {}): Monde {
   const config: ConfigMonde = { ...CONFIG_DEFAUT, ...options };
   const m = nouveauMonde(config);
   if (config.avecJoueur) {
-    const joueur = creerJoueur(m, 'Joueur', null, 0);
+    const joueur = creerJoueur(m, 'Kiaranah', null, 0);
     installerPlanetePrincipale(m, joueur);
   }
   const noms = new Set<string>();
@@ -32,5 +33,6 @@ export function creerUnivers(options: Partial<ConfigMonde> = {}): Monde {
     const bot = creerBot(m, noms);
     planifier(m, { t: bot.arrivee, type: 'arriveeJoueur', joueur: bot.id });
   }
+  planifierApparition(m);
   return m;
 }

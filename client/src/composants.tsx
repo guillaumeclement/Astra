@@ -111,6 +111,15 @@ export const NOM_RESSOURCE: Record<keyof Res, string> = {
   uranium: 'Uranium',
 };
 
+/** Relique d'une ressource : son icône, cerclée d'or. */
+export function Relique({ r, taille = 13 }: { r: keyof Res; taille?: number }) {
+  return (
+    <span className={`relique res-${r}`} title={`Relique : ${NOM_RESSOURCE[r]}`}>
+      <Icone nom={ICONE_RESSOURCE[r]} taille={taille} />
+    </span>
+  );
+}
+
 /** Rendement d'un emplacement pour une ressource : « ×1,21 », en vert au-dessus de 1, en rouge en dessous. `masquerUn` : rien à ×1. */
 export function Rendement({ valeur, masquerUn = false }: { valeur: number; masquerUn?: boolean }) {
   const v = Math.round(valeur * 100) / 100;
@@ -142,8 +151,8 @@ export function Rendements({ e }: { e: Pick<Planete, 'temperature' | 'gisements'
 }
 
 /** Ressources non nulles, en texte : « 1 200 métal, 300 mana ». */
-export function TexteRessources({ r }: { r: Res }) {
-  const parties = RESSOURCES.filter((k) => Math.round(r[k]) !== 0).map((k) => `${nombre(r[k])} ${NOM_RESSOURCE[k].toLowerCase()}`);
+export function TexteRessources({ r, abrege = false }: { r: Res; abrege?: boolean }) {
+  const parties = RESSOURCES.filter((k) => Math.round(r[k]) !== 0).map((k) => `${(abrege ? compact : nombre)(r[k])} ${NOM_RESSOURCE[k].toLowerCase()}`);
   return <>{parties.length ? parties.join(', ') : 'rien'}</>;
 }
 
