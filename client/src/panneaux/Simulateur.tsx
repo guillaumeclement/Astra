@@ -508,7 +508,7 @@ function notesMagie(d: DerouleSimule): string[] {
     const inv = m.invocation?.[camp] ?? 0;
     if (inv > 0) out.push(`Invocation ${nom(camp)} : attaque ${facteur(inv)}`);
     const eg = m.egide?.[camp] ?? 0;
-    if (eg > 0) out.push(`Égide ${nom(camp)} : +${nombre(eg)} de bouclier par unité, ${nombre(m.absorbeEgide?.[camp] ?? 0)} dégâts arrêtés`);
+    if (eg > 0) out.push(`Égide ${nom(camp)} : ${nombre(eg)} dégâts absorbables au premier round, ${nombre(m.absorbeEgide?.[camp] ?? 0)} arrêtés en tout`);
     const dm = m.degatsMagiques?.[camp] ?? 0;
     if (dm > 0) out.push(`Mages offensifs ${nom(camp)} : ${nombre(dm)} dégâts magiques`);
   }

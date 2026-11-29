@@ -286,7 +286,7 @@ function RecitMagie({ magie, attaquant, defenseur }: { magie: NonNullable<Messag
     const inv = magie.invocation?.[camp] ?? 0;
     if (inv > 0) lignes.push(`Invocation de ${nom(camp)} : attaque des invocateurs ${facteur(inv)}.`);
     const eg = magie.egide?.[camp] ?? 0;
-    if (eg > 0) lignes.push(`Égide de ${nom(camp)} : +${nombre(eg)} de bouclier par unité, ${nombre(magie.absorbeEgide?.[camp] ?? 0)} dégâts arrêtés.`);
+    if (eg > 0) lignes.push(`Égide de ${nom(camp)} : ${nombre(eg)} dégâts absorbables au premier round, ${nombre(magie.absorbeEgide?.[camp] ?? 0)} arrêtés en tout.`);
     const dm = magie.degatsMagiques?.[camp] ?? 0;
     if (dm > 0) lignes.push(`Les mages offensifs de ${nom(camp)} infligent ${nombre(dm)} dégâts magiques.`);
   }

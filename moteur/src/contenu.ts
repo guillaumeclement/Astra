@@ -161,8 +161,9 @@ export type Atelier = 'chantierSpatial' | 'caserne' | 'tourArcanes' | 'centreEsp
  *   les unités adverses comme des tirs, unités magiques et léviathan compris.
  *   Ils ignorent les boucliers des unités ; seuls les dômes et l'égide adverse
  *   les arrêtent ;
- * - egide : chaque mage ajoute `egide` points de bouclier, partagés entre
- *   toutes les unités de son camp (lui compris) : au plus `egide` par unité ;
+ * - egide : un dôme mobile. Chaque round, chaque mage vivant absorbe `egide`
+ *   dégâts parmi les tirs et les sorts qui visent son camp, avant les unités
+ *   (après les dômes de la planète), quelle que soit la taille des tirs ;
  * - invocation : l'attaque de chaque invocateur est multipliée par
  *   1 + `invocation` × log10(nombre d'invocateurs du camp), calculé à chaque
  *   round sur les vivants.
@@ -198,7 +199,10 @@ export interface DefUnite {
   immuniseMagie?: boolean;
   /** Déflagration : dégâts magiques par round (voir `Sort`). */
   degatsMagiques?: number;
-  /** Égide : points de bouclier partagés par son camp (voir `Sort`). */
+  /** Déflagration : contre un vaisseau plus gros que `coqueReference`, dégâts × √(coque / référence), au plus × `rongeMax` (voir `Sort`). */
+  coqueReference?: number;
+  rongeMax?: number;
+  /** Égide : dégâts absorbés par round pour tout son camp (voir `Sort`). */
   egide?: number;
   /** Invocation : gain d'attaque par décade d'invocateurs (voir `Sort`). */
   invocation?: number;
@@ -790,14 +794,17 @@ export const VAISSEAUX: Record<IdVaisseau, DefVaisseau> = {
   },
   // Sorts de combat (voir `Sort`) : les exorcistes ne les arrêtent pas. Calibrés par des
   // combats à valeur égale, sans recherche (`node outils/mages.ts`).
-  // Aussi rentable que les vaisseaux face à eux (rapport de force 1,0 à 1,1), mieux contre les lanciers (1,2)
-  // et les maîtres magiciens (1,5), moins bien contre les cuirassés (0,8) et l'infanterie (0,7). Les défenses
-  // lui demandent ×1,04 (plasma) à ×1,95 (lasers) leur valeur. À 110 de dégâts et 150 de coque, il fondait.
+  // Sa déflagration ronge les grosses coques de vaisseaux (28/11/2026) : × √(coque / 1 500), au plus × 2, pas sur
+  // les défenses. Rapport de force à valeur égale : chasseurs et frégates 0,9 à 1,0 ; croiseurs 1,14 ; cuirassés
+  // 1,07 (0,76 avant) ; lanciers 1,58 ; léviathans 1,34 (0,89 avant) ; infanterie 1,45, maîtres 1,43. Les défenses
+  // lui demandent ×1,15 (plasma) à ×2,16 (lasers) leur valeur. À 110 de dégâts et 150 de coque, il fondait.
   mageOffensif: {
     nom: 'Mage offensif',
     cout: cout({ nourriture: 1200, credits: 800, mana: 800 }),
     attaque: 0,
     degatsMagiques: 150,
+    coqueReference: 1500,
+    rongeMax: 2,
     bouclier: 30,
     coque: 300,
     ...AU_SOL,
@@ -806,14 +813,15 @@ export const VAISSEAUX: Record<IdVaisseau, DefVaisseau> = {
     sort: 'deflagration',
     prerequis: { batiments: { tourArcanes: 3 }, recherches: { arcanes: 3 } },
   },
-  // Une part de 10 à 30 % de la valeur d'une flotte en mages défensifs la rend 3 à 18 % plus forte (moins
-  // pour les cuirassés, dont le bouclier est déjà gros), et l'avantage retombe au-delà. Contre les défenses,
-  // il ne fait pas mieux que du fourrage ordinaire (chasseurs, infanterie) mêlé à la flotte.
+  // Égide en dôme mobile depuis le 28/11/2026 (avant : 250 de bouclier partagés par unité, qui ne valaient rien
+  // contre les gros tirs). À 350 par round, une part de 10 à 30 % de la valeur d'une flotte en mages défensifs
+  // la rend 5 à 18 % plus forte (cuirassés : neutre, ils perdaient jusqu'à 12 % avant ; infanterie : 35 à 59 %),
+  // sans retomber au-delà. Contre les défenses, il ne fait pas mieux que du fourrage ordinaire mêlé à la flotte.
   mageDefensif: {
     nom: 'Mage défensif',
     cout: cout({ nourriture: 900, credits: 500, mana: 500 }),
     attaque: 0,
-    egide: 250,
+    egide: 350,
     bouclier: 40,
     coque: 300,
     ...AU_SOL,

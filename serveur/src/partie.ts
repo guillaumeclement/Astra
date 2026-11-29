@@ -27,7 +27,7 @@ import {
   HEURE,
   heureLocaleDe,
   lancerMissiles,
-  lancerRecherche,
+  mettreRechercheEnFile,
   planeteEn,
   rappelerFlotte,
   rappelerReseau,
@@ -240,6 +240,7 @@ export class Partie {
       case 'repriseFile':
         return m.planetes[ev.planete]?.proprietaire === this.joueurId;
       case 'finRecherche':
+      case 'repriseRecherche':
         return ev.joueur === this.joueurId;
       case 'arriveeFlotte':
       case 'retourFlotte': {
@@ -286,9 +287,9 @@ export class Partie {
         if (!entier(c.planete) || (c.index !== undefined && !entier(c.index))) return invalide();
         return annulerBatiment(m, j, c.planete, c.id, c.index);
       case 'recherche':
-        return entier(c.planete) ? lancerRecherche(m, j, c.planete, c.id) : invalide();
+        return entier(c.planete) ? mettreRechercheEnFile(m, j, c.planete, c.id) : invalide();
       case 'annulerRecherche':
-        return annulerRecherche(m, j, c.id);
+        return c.index === undefined || entier(c.index) ? annulerRecherche(m, j, c.id, c.index) : invalide();
       case 'unites':
         return entier(c.planete) ? construireUnites(m, j, c.planete, c.id, c.nb) : invalide();
       case 'flotte':

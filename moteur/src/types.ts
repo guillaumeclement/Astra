@@ -257,6 +257,13 @@ export interface Joueur {
   credits: number;
   recherches: Record<IdRecherche, number>;
   recherche: { id: IdRecherche; niveau: number; fin: number; planete: number } | null;
+  /**
+   * Recherches en file (le joueur ; les bots n'en mettent pas) : chacune démarre à la fin de la
+   * précédente, payée au démarrage par le laboratoire choisi.
+   */
+  fileRecherches: { id: IdRecherche; planete: number }[];
+  /** Prochaine tentative de démarrer la tête de la file des recherches, faute de ressources (null sinon). */
+  repriseRecherche: number | null;
   flottesEnVol: number;
   /** Ses réseaux de corruption (ids), en route, actifs ou sur le retour. */
   reseaux: number[];
@@ -290,7 +297,7 @@ export type Camp = 'attaquant' | 'defenseur';
 export interface JournalMagie {
   /** Dégâts magiques infligés par les mages offensifs de chaque camp, tous rounds confondus (absent sans eux). */
   degatsMagiques?: Record<Camp, number>;
-  /** Bouclier ajouté par l'égide à chaque unité du camp au premier round (absent sans mage défensif). */
+  /** Dégâts que l'égide de chaque camp peut absorber au premier round (absent sans mage défensif). */
   egide?: Record<Camp, number>;
   /** Dégâts arrêtés par l'égide de chaque camp, tous rounds confondus. */
   absorbeEgide?: Record<Camp, number>;
@@ -406,6 +413,7 @@ export type Evenement =
   | { t: number; type: 'reveilBot'; joueur: number }
   | { t: number; type: 'finBatiment'; planete: number }
   | { t: number; type: 'repriseFile'; planete: number }
+  | { t: number; type: 'repriseRecherche'; joueur: number }
   | { t: number; type: 'finRecherche'; joueur: number }
   | { t: number; type: 'arriveeFlotte'; flotte: number }
   | { t: number; type: 'retourFlotte'; flotte: number }

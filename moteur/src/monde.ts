@@ -242,6 +242,8 @@ export function creerJoueur(m: Monde, nom: string, bot: EtatBot | null, arrivee:
     credits: 0,
     recherches: zeroRecherches(),
     recherche: null,
+    fileRecherches: [],
+    repriseRecherche: null,
     flottesEnVol: 0,
     reseaux: [],
     prochainePaie: null,

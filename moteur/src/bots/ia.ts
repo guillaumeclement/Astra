@@ -58,6 +58,7 @@ import { placerOrdre, purgerBourse } from '../bourse.ts';
 import {
   abriter,
   annulerBatiment,
+  annulerRecherche,
   construireBatiment,
   construireUnites,
   corrompre,
@@ -65,6 +66,7 @@ import {
   envoyerFlotte,
   lancerMissiles,
   lancerRecherche,
+  mettreRechercheEnFile,
   MAX_FILE_BATIMENTS,
   niveauxPrevus,
   porteeMissiles,
@@ -182,6 +184,8 @@ interface Ctx {
   sondees: Set<number>;
   /** Recherches qu'il vise, la meilleure d'abord, et le laboratoire qui les mènera (null s'il en mène déjà une, ou sans laboratoire). */
   recherches: { labo: Planete; candidats: { id: IdRecherche; cout: Res }[] } | null;
+  /** Colonisateur voulu mais pas encore payable : son coût est gardé sur cette planète (voir `preparerColonisateur`). */
+  colonisateur: { planete: Planete; cout: Res } | null;
 }
 
 /** Compositions déjà tirées (elles ne changent pas : voir `compositionDuBot`). */
@@ -247,9 +251,13 @@ export function penser(m: Monde, j: Joueur, avantLongueAbsence: boolean): number
     seuilRaid: 400 * (1 + progression),
     sondees: new Set(),
     recherches: null,
+    colonisateur: null,
   };
   m.stats.pensees++;
 
+  // Une place de planète libre : le colonisateur passe avant les bâtiments.
+  ctx.colonisateur = preparerColonisateur(ctx);
+  reprendreRecherches(ctx);
   if (!j.recherche) ctx.recherches = recherchesVisees(ctx);
   const projets = planetes.map((p) => choisirBatiment(ctx, p));
   // Il met en file ce qu'il peut déjà payer, et garde de côté son projet et ce qui n'a pas démarré.
@@ -400,7 +408,7 @@ function choisirBatiment(ctx: Ctx, p: Planete): Projet | null {
 
   for (const [id, score] of classees) {
     const cout = coutNiveau(BATIMENTS[id], b[id] + 1);
-    if (peutPayer(disponible(ctx.m, p), cout)) {
+    if (peutPayer(horsColonisateur(ctx, p), cout)) {
       construireBatiment(ctx.m, ctx.j.id, p.id, id);
       return null;
     }
@@ -439,6 +447,7 @@ function remplirFile(ctx: Ctx, p: Planete, projet: Projet | null): Res | null {
   const prevus = { ...p.batiments };
   if (p.construction) prevus[p.construction.batiment] = p.construction.niveau;
   for (const id of p.fileBatiments) crediter(garde, coutNiveau(BATIMENTS[id], ++prevus[id]));
+  if (ctx.colonisateur?.planete === p) crediter(garde, ctx.colonisateur.cout);
   const attendus = new Set<IdBatiment>();
   if (projet) {
     crediter(garde, projet.cout);
@@ -621,6 +630,41 @@ function atteignable(p: Planete, cout: Res): boolean {
 }
 
 /** Les recherches que le bot vise, de la plus en retard sur ses objectifs à la moins, et son meilleur laboratoire. */
+/** Une planète de plus quand la plus faible atteint cette part de la planète médiane, en production valorisée… */
+const COLONIE_DEVELOPPEMENT = 0.6;
+/** … et que la planète suivante (ses niveaux d'Astrophysique et le colonisateur) coûte au plus ces jours de production totale. */
+const COLONIE_JOURS_MAX = 5;
+
+/** Production horaire d'une planète, valorisée (métal ×1, cristal ×1,5, hydrogène ×3…). */
+function productionValorisee(p: Planete): number {
+  let v = 0;
+  for (const r of RESSOURCES) v += Math.max(0, p.prodParSec[r]) * VALEUR[r];
+  return v * 3600;
+}
+
+/**
+ * Niveau d'Astrophysique visé (29/11/2026) : celui qui autorise une planète de plus, quand ses planètes
+ * le valent. La plus faible doit atteindre COLONIE_DEVELOPPEMENT de la médiane : une colonie fraîche est
+ * toujours la plus faible, il la laisse grandir avant la suivante. Et la planète suivante doit coûter au
+ * plus COLONIE_JOURS_MAX jours de sa production : chaque planète coûte environ trois fois la précédente,
+ * il s'arrête de lui-même. Sinon, il ne vise pas plus que ce qu'il a. Avant, l'objectif suivait la mine
+ * de métal (mine / 2 × (0,5 + 0,5 × goût pour la colonisation)) : les bots installés plafonnaient à 6
+ * (corrupteurs) à 9 planètes au jour 180 à ×8, les tortues s'arrêtant d'elles-mêmes à 7.
+ */
+function objectifAstrophysique(ctx: Ctx): number {
+  const { j, planetes } = ctx;
+  const actuel = j.recherches.astrophysique;
+  const prods = planetes.map(productionValorisee).sort((a, b) => a - b);
+  if (prods.length > 1 && prods[0] < COLONIE_DEVELOPPEMENT * prods[Math.floor(prods.length / 2)]) return actuel;
+  // maxPlanetes = 1 + ⌊(Astrophysique + 1) / 2⌋ : une planète de plus demande le niveau 2 × planètes − 1.
+  const voulu = 2 * planetes.length - 1;
+  if (voulu <= actuel) return actuel;
+  let cout = valeur(VAISSEAUX.colonisateur.cout);
+  for (let a = actuel + 1; a <= voulu; a++) cout += valeur(coutNiveau(RECHERCHES.astrophysique, a));
+  const parJour = prods.reduce((s, x) => s + x, 0) * 24;
+  return cout <= COLONIE_JOURS_MAX * parJour ? voulu : actuel;
+}
+
 function recherchesVisees(ctx: Ctx): Ctx['recherches'] {
   const { j, bot, profil, progression: n } = ctx;
   const labo = meilleurePlanete(ctx.planetes, (p) => p.batiments.laboratoire);
@@ -641,8 +685,8 @@ function recherchesVisees(ctx: Ctx): Ctx['recherches'] {
     armement: Math.floor((n / 2.5) * mil),
     bouclier: Math.floor((n / 3) * mil),
     blindage: Math.floor((n / 2.5) * mil),
-    // Les colonies sont le premier levier de croissance : même un profil casanier en vise quelques-unes.
-    astrophysique: Math.floor((n / 2) * (0.5 + 0.5 * profil.colonisation)),
+    // Les colonies : une planète de plus quand ses planètes la valent (voir `objectifAstrophysique`).
+    astrophysique: objectifAstrophysique(ctx),
     // Les pillards ont besoin de soute ; les autres s'en servent pour leurs transports.
     soutes: Math.floor(n / (offensif ? 3 : 6)),
     arcanes: mages ? Math.floor(n / 4) : 0,
@@ -651,11 +695,29 @@ function recherchesVisees(ctx: Ctx): Ctx['recherches'] {
     fissionControlee: Math.floor(n / 5),
     ogives: offensif ? Math.floor(n / 5) : 0,
   };
+  // Une recherche visée mais pas encore possible transmet sa priorité (et au besoin son niveau) à ses prérequis
+  // de recherche manquants, de proche en proche. Sans cela, l'Astrophysique, qui demande Espionnage 4, n'entrait
+  // jamais dans la liste et l'Espionnage, peu visé, ne montait pas : la moitié des bots n'avaient qu'une planète au
+  // jour 5 à ×8.
+  const priorite = Object.fromEntries(IDS_RECHERCHES.map((id) => [id, objectifs[id] - j.recherches[id]])) as Record<IdRecherche, number>;
+  // Une colonie voulue passe en tête : son objectif n'est qu'à un ou deux niveaux, et la condition de coût
+  // (`objectifAstrophysique`) l'empêche d'accaparer longtemps le laboratoire.
+  if (priorite.astrophysique > 0) priorite.astrophysique = Math.max(...IDS_RECHERCHES.map((id) => priorite[id])) + 1;
+  for (let tour = 0; tour < 4; tour++) {
+    for (const id of IDS_RECHERCHES) {
+      if (priorite[id] <= 0) continue;
+      for (const [pid, n] of entrees(RECHERCHES[id].prerequis.recherches ?? {})) {
+        if (j.recherches[pid] >= n) continue;
+        objectifs[pid] = Math.max(objectifs[pid], n);
+        priorite[pid] = Math.max(priorite[pid], priorite[id], n - j.recherches[pid]);
+      }
+    }
+  }
   const candidats: { id: IdRecherche; score: number }[] = [];
   for (const id of IDS_RECHERCHES) {
     const ecart = objectifs[id] - j.recherches[id];
     if (ecart <= 0 || !prerequisOk(j, labo, RECHERCHES[id].prerequis)) continue;
-    candidats.push({ id, score: ecart + bot.rng.reel() });
+    candidats.push({ id, score: Math.max(ecart, priorite[id]) + bot.rng.reel() });
   }
   candidats.sort((a, b) => b.score - a.score);
   return { labo, candidats: candidats.map(({ id }) => ({ id, cout: coutNiveau(RECHERCHES[id], j.recherches[id] + 1) })) };
@@ -684,7 +746,8 @@ function choisirRecherche(ctx: Ctx): void {
     for (const r of RESSOURCES) dispo[r] = Math.max(0, stock[r] - garde[r]);
     if (peutPayer(dispo, cout)) {
       if (attendue && dureeRecherche(m, cout, labo.batiments.laboratoire) > attente) continue;
-      lancerRecherche(m, j.id, labo.id, id);
+      if (!lancerRecherche(m, j.id, labo.id, id).ok) return;
+      remplirRecherches(ctx, labo, stock, garde, cout, id);
       return;
     }
     const rareManquant = RARES.some((r) => cout[r] > stock[r]);
@@ -710,6 +773,39 @@ function choisirRecherche(ctx: Ctx): void {
  * gardent les bâtiments (à proportion de la part économique du profil, comme
  * les autres ressources), partagé selon la production de crédits de chacune.
  */
+/**
+ * Après la recherche lancée, il met en file les suivantes qu'il peut déjà payer (sans toucher à ce
+ * qu'il garde pour la meilleure, qu'il attend), jusqu'à 1 + 4 × sa compétence en tout : son
+ * laboratoire ne reste plus vide entre deux réveils (seuls 4 % des bots avaient une recherche en
+ * cours, une recherche ne durant que quelques minutes à ×8). Chacune est payée à son démarrage.
+ */
+function remplirRecherches(ctx: Ctx, labo: Planete, stock: Res, garde: Res, coutLancee: Res, lancee: IdRecherche): void {
+  const { m, j, bot } = ctx;
+  if (!ctx.recherches) return;
+  const max = 1 + Math.round(4 * bot.competence);
+  const pris = res();
+  crediter(pris, garde);
+  crediter(pris, coutLancee);
+  for (const { id, cout } of ctx.recherches.candidats) {
+    if (1 + j.fileRecherches.length >= max) return;
+    if (id === lancee) continue;
+    const dispo = res();
+    for (const r of RESSOURCES) dispo[r] = Math.max(0, stock[r] - pris[r]);
+    if (!peutPayer(dispo, cout)) continue;
+    if (!mettreRechercheEnFile(m, j.id, labo.id, id).ok) continue;
+    crediter(pris, cout);
+  }
+}
+
+/** Au réveil, une file de recherches dont la tête attend ses ressources est vidée : il choisit à nouveau. */
+function reprendreRecherches(ctx: Ctx): void {
+  const { m, j } = ctx;
+  while (!j.recherche && j.fileRecherches.length > 0) {
+    const i = j.fileRecherches.length - 1;
+    annulerRecherche(m, j.id, j.fileRecherches[i].id, i);
+  }
+}
+
 function repartirCredits(ctx: Ctx, reserves: readonly (Res | null)[]): number[] {
   const k = 1 - ctx.profil.partMilitaire;
   const garde = reserves.reduce((s, r) => s + (r?.credits ?? 0), 0);
@@ -1798,8 +1894,9 @@ function utiliteContre(id: IdVaisseau, adverses: Partial<Record<IdUnite, number>
  * détruire une), des envoûteurs s'il y a des vaisseaux à voler, et des
  * techno-prêtres (un par cible que les kamikazes laissent : chacun en emporte
  * une en tombant). Puis des mages défensifs, la moitié de ceux de la planète
- * au plus, jusqu'à un quart de la valeur de l'envoi : leur égide ne rapporte
- * plus au-delà (voir `outils/mages.ts`). Les maîtres restent : ils forment les suivants.
+ * au plus, jusqu'à un quart de la valeur de l'envoi : au-delà, leur égide
+ * rapporte de moins en moins par mage (voir `outils/mages.ts`). Les maîtres
+ * restent : ils forment les suivants.
  */
 function embarquerMages(envoi: Vaisseaux, dispo: Vaisseaux, r: Rapport, butin: number, soutes: number, arcanes: number): void {
   const adverses = r.vaisseaux ?? {};
@@ -2169,6 +2266,49 @@ function transporteursPour(dispo: Vaisseaux, cargaison: number, soutes: number):
 
 // ── Expansion et prudence ───────────────────────────────────────────────────
 
+/**
+ * Une place de planète libre (Astrophysique) que rien n'occupe encore : ni colonisateur prêt ou en
+ * construction, ni colonisation en vol.
+ */
+function placeDeColonie(ctx: Ctx): boolean {
+  const { j, planetes } = ctx;
+  let occupees = j.planetes.length;
+  for (const p of planetes) occupees += (p.vaisseaux.colonisateur ?? 0) + (p.abri.colonisateur ?? 0) + enProduction(p, 'colonisateur');
+  for (const f of ctx.miennes) if (!f.enRetour && (f.vaisseaux.colonisateur ?? 0) > 0) occupees += f.vaisseaux.colonisateur ?? 0;
+  return occupees < maxPlanetes(j);
+}
+
+/**
+ * Forte priorité au colonisateur, les colonies étant le premier levier de croissance : avec une place
+ * de planète libre, il le construit dès son réveil, avant ses bâtiments, sur la planète qui le peut et
+ * qui a le plus de ressources. Sinon il en garde le coût sur cette planète (bâtiments et unités n'y
+ * touchent pas) et ses autres planètes lui envoient ce qui manque. Avant, un tirage à chaque réveil
+ * (20 à 50 % selon le profil) le décidait, et seulement s'il était déjà payable.
+ */
+function preparerColonisateur(ctx: Ctx): Ctx['colonisateur'] {
+  const { m, j, planetes } = ctx;
+  if (!placeDeColonie(ctx)) return null;
+  const def = VAISSEAUX.colonisateur;
+  const possibles = planetes.filter((p) => prerequisOk(j, p, def.prerequis));
+  if (possibles.length === 0) return null;
+  const p = meilleurePlanete(possibles, (q) => valeur(disponible(m, q)));
+  if (peutPayer(disponible(m, p), def.cout)) {
+    construireUnites(m, j.id, p.id, 'colonisateur', 1);
+    return null;
+  }
+  const stock = disponible(m, p);
+  for (const r of RESSOURCES) if (def.cout[r] > stock[r]) noterBesoin(ctx, p, r, def.cout[r] - stock[r]);
+  return { planete: p, cout: def.cout };
+}
+
+/** Ce que la planète peut dépenser pour ses bâtiments, une fois gardé le coût du colonisateur voulu. */
+function horsColonisateur(ctx: Ctx, p: Planete): Res {
+  const d = disponible(ctx.m, p);
+  if (ctx.colonisateur?.planete !== p) return d;
+  for (const r of RESSOURCES) d[r] = Math.max(0, d[r] - ctx.colonisateur.cout[r]);
+  return d;
+}
+
 /** Emplacements libres examinés avant de coloniser. */
 const CANDIDATS_COLONIE = 12;
 
@@ -2195,20 +2335,13 @@ function valeurEmplacement(ctx: Ctx, e: Pick<Planete, 'temperature' | 'gisements
 }
 
 function coloniser(ctx: Ctx): void {
-  const { m, j, bot, profil, planetes } = ctx;
+  const { m, j, bot, planetes } = ctx;
   if (m.t < bot.colonisationJusqua || j.planetes.length >= maxPlanetes(j)) return;
   const avec = planetes.find((p) => (p.vaisseaux.colonisateur ?? 0) > 0);
   if (!avec) {
-    const p = planetes[0];
-    const def = VAISSEAUX.colonisateur;
-    if (
-      enProduction(p, 'colonisateur') === 0 &&
-      bot.rng.chance(profil.colonisation * 0.5) &&
-      prerequisOk(j, p, def.prerequis) &&
-      peutPayer(disponible(m, p), def.cout)
-    ) {
-      construireUnites(m, j.id, p.id, 'colonisateur', 1);
-    }
+    // Arrivé entre-temps (transports des autres planètes) : construit dès qu'il est payable.
+    const c = ctx.colonisateur;
+    if (c && peutPayer(disponible(m, c.planete), c.cout)) construireUnites(m, j.id, c.planete.id, 'colonisateur', 1);
     return;
   }
   if (j.flottesEnVol >= maxFlottes(j)) return;

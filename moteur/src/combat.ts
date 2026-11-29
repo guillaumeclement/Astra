@@ -65,7 +65,10 @@ export interface GroupeCombat {
   immuniseMagie?: boolean;
   /** Déflagration : dégâts magiques par mage et par round, technologies comprises. */
   degatsMagiques?: number;
-  /** Égide : bouclier apporté par mage à son camp, Maîtrise des arcanes comprise. */
+  /** Déflagration : contre un vaisseau plus gros que `coqueReference`, dégâts × √(coque / référence), au plus × `rongeMax`. */
+  coqueReference?: number;
+  rongeMax?: number;
+  /** Égide : dégâts absorbés par mage et par round pour son camp, Maîtrise des arcanes comprise. */
   egide?: number;
   /** Invocation : gain d'attaque par décade d'invocateurs, Maîtrise des arcanes comprise. */
   invocation?: number;
@@ -148,6 +151,8 @@ export function groupesCombat(j: Joueur, vaisseaux: Vaisseaux, defenses: Defense
       immuniseMagie: d.immuniseMagie,
     };
     if (d.degatsMagiques) g.degatsMagiques = d.degatsMagiques * (1 + b * (r.arcanes + mystique));
+    if (d.coqueReference) g.coqueReference = d.coqueReference;
+    if (d.rongeMax) g.rongeMax = d.rongeMax;
     if (d.egide) g.egide = d.egide * kArcanes;
     if (d.invocation) g.invocation = d.invocation * kArcanes;
     out.push(g);
@@ -236,30 +241,31 @@ export function combattre(
   let absorbeDome = 0;
   while (n < rounds && effectif(A) > 0 && effectif(D) > 0) {
     // Tirs simultanés : les deux camps tirent avec leurs effectifs de début de round.
-    const egideA = egides ? egideParUnite(A) : 0;
-    const egideD = egides ? egideParUnite(D) : 0;
+    const egideA = egides ? capaciteEgide(A) : 0;
+    const egideD = egides ? capaciteEgide(D) : 0;
     const tireursA = invocations ? avecInvocation(A) : A;
     const tireursD = invocations ? avecInvocation(D) : D;
     if (n === 0) noterSortsDeCombat(magie, A, D, egideA, egideD, tireursA, tireursD);
-    const surD = tirsSur(tireursA, D, egideD);
-    const surA = tirsSur(tireursD, A, egideA);
+    const surD = tirsSur(tireursA, D);
+    const surA = tirsSur(tireursD, A);
     const sortsSurD = deflagrations ? deflagration(A, D) : null;
     const sortsSurA = deflagrations ? deflagration(D, A) : null;
     const arrete = dome > 0 ? absorber(dome, surD, sortsSurD) : 0;
     absorbeDome += arrete;
+    // L'égide, après les dômes : un dôme mobile, que chaque mage défensif vivant alimente.
+    const parEgideD = egideD > 0 ? absorber(egideD, surD, sortsSurD) : 0;
+    const parEgideA = egideA > 0 ? absorber(egideA, surA, sortsSurA) : 0;
     const pretresA = martyrs ? compter(A, 'martyre') : 0;
     const pretresD = martyrs ? compter(D, 'martyre') : 0;
-    const bilanD = encaisser(D, surD, egideD, sortsSurD);
-    const bilanA = encaisser(A, surA, egideA, sortsSurA);
-    if (egides || deflagrations) {
-      if (magie.degatsMagiques) {
-        magie.degatsMagiques.attaquant += bilanD.magiques;
-        magie.degatsMagiques.defenseur += bilanA.magiques;
-      }
-      if (magie.absorbeEgide) {
-        magie.absorbeEgide.attaquant += bilanA.egide;
-        magie.absorbeEgide.defenseur += bilanD.egide;
-      }
+    const magiquesSurD = encaisser(D, surD, sortsSurD);
+    const magiquesSurA = encaisser(A, surA, sortsSurA);
+    if (magie.degatsMagiques) {
+      magie.degatsMagiques.attaquant += magiquesSurD;
+      magie.degatsMagiques.defenseur += magiquesSurA;
+    }
+    if (magie.absorbeEgide) {
+      magie.absorbeEgide.attaquant += parEgideA;
+      magie.absorbeEgide.defenseur += parEgideD;
     }
     n++;
     deroule?.push(photo('round', A, D, { round: n, ...(arrete > 0 ? { dome: arrete } : {}) }));
@@ -301,15 +307,14 @@ function absorber(capacite: number, salve: Salve, sorts: Salve | null = null): n
 
 // ── Sorts de combat ─────────────────────────────────────────────────────────
 
-/** Bouclier que l'égide ajoute ce round à chaque unité du camp : bouclier des mages défensifs vivants, partagé entre tous. */
-function egideParUnite(gs: readonly EtatGroupe[]): number {
-  let bouclier = 0;
-  let n = 0;
-  for (const g of gs) {
-    n += g.nb;
-    if (g.egide) bouclier += g.nb * g.egide;
-  }
-  return n > 0 ? bouclier / n : 0;
+/**
+ * Égide d'un camp ce round : ce qu'elle peut absorber des tirs et des sorts qui le visent, comme un
+ * dôme. Chaque mage défensif vivant en début de round y apporte son égide.
+ */
+function capaciteEgide(gs: readonly EtatGroupe[]): number {
+  let capacite = 0;
+  for (const g of gs) if (g.egide) capacite += g.nb * g.egide;
+  return capacite;
 }
 
 type Tireur = Pick<GroupeCombat, 'nb' | 'attaque' | 'tirRapide'>;
@@ -324,21 +329,40 @@ function avecInvocation(gs: readonly EtatGroupe[]): readonly Tireur[] {
 /**
  * Dégâts des mages offensifs du camp `lanceurs` : un sort par mage, réparti
  * sur toutes les unités adverses au prorata de leur effectif, sans exception.
+ * Contre un vaisseau dont la coque dépasse la coque de référence du mage, le
+ * sort fait × √(coque / référence), plafonné (voir `ronge`).
  */
+/**
+ * Multiplicateur de la déflagration contre cette cible : elle ronge les grosses coques, × √(coque /
+ * référence) entre 1 et `rongeMax`. Pas les défenses : percer une défense doit coûter plus que sa valeur.
+ */
+function ronge(lanceur: Pick<GroupeCombat, 'coqueReference' | 'rongeMax'>, cible: EtatGroupe): number {
+  if (!lanceur.coqueReference || cible.estDefense) return 1;
+  return Math.min(lanceur.rongeMax ?? Infinity, Math.max(1, Math.sqrt(cible.coque / lanceur.coqueReference)));
+}
+
 function deflagration(lanceurs: readonly EtatGroupe[], cibles: readonly EtatGroupe[]): Salve | null {
+  const total = effectif(cibles);
+  if (total === 0) return null;
+  const degats = cibles.map(() => 0);
+  const tirs = cibles.map(() => 0);
   let sorts = 0;
-  let degats = 0;
   for (const g of lanceurs) {
     if (!g.degatsMagiques || g.nb === 0) continue;
     sorts += g.nb;
-    degats += g.nb * g.degatsMagiques;
+    for (let i = 0; i < cibles.length; i++) {
+      const c = cibles[i];
+      if (c.nb === 0) continue;
+      // Les sorts tombent au prorata du nombre de cibles ; plus la cible est grosse, plus le sort la ronge.
+      const recus = (g.nb * c.nb) / total;
+      tirs[i] += recus;
+      degats[i] += recus * g.degatsMagiques * ronge(g, c);
+    }
   }
-  const total = effectif(cibles);
-  if (sorts === 0 || total === 0) return null;
-  return { degats: cibles.map((c) => (degats * c.nb) / total), tirs: cibles.map((c) => (sorts * c.nb) / total) };
+  return sorts === 0 ? null : { degats, tirs };
 }
 
-/** Au premier round : bouclier de l'égide par unité et multiplicateur d'attaque des invocateurs, pour le rapport. */
+/** Au premier round : absorption de l'égide par round et multiplicateur d'attaque des invocateurs, pour le rapport. */
 function noterSortsDeCombat(
   journal: JournalMagie,
   A: readonly EtatGroupe[],
@@ -527,8 +551,7 @@ interface Salve {
   tirs: number[];
 }
 
-/** `egide` : bouclier ajouté ce round à chaque unité visée (sort des mages défensifs adverses). */
-function tirsSur(tireurs: readonly Tireur[], cibles: readonly EtatGroupe[], egide = 0): Salve {
+function tirsSur(tireurs: readonly Tireur[], cibles: readonly EtatGroupe[]): Salve {
   const degats = new Array<number>(cibles.length).fill(0);
   const tirsRecus = new Array<number>(cibles.length).fill(0);
   const total = effectif(cibles);
@@ -545,7 +568,7 @@ function tirsSur(tireurs: readonly Tireur[], cibles: readonly EtatGroupe[], egid
       const c = cibles[i];
       if (c.nb === 0) continue;
       // Un tir inférieur à 1 % du bouclier ricoche sans effet.
-      if (t.attaque < (c.bouclier + egide) * 0.01) continue;
+      if (t.attaque < c.bouclier * 0.01) continue;
       const recus = (tirs * c.nb) / total;
       tirsRecus[i] += recus;
       degats[i] += recus * t.attaque;
@@ -556,14 +579,12 @@ function tirsSur(tireurs: readonly Tireur[], cibles: readonly EtatGroupe[], egid
 
 /**
  * Les boucliers se rechargent à chaque round : chaque unité touchée absorbe
- * jusqu'à son bouclier, égide comprise. Seules les unités atteintes comptent —
- * au plus une par tir — sinon une nuée de petits boucliers absorberait tout.
- * Les sorts de déflagration (`sorts`) passent les boucliers : seule l'égide les
- * arrête, de la même façon. Renvoie ce que l'égide a arrêté et les dégâts
- * magiques reçus.
+ * jusqu'à son bouclier. Seules les unités atteintes comptent — au plus une par
+ * tir — sinon une nuée de petits boucliers absorberait tout. Les sorts de
+ * déflagration (`sorts`) passent les boucliers : seuls les dômes et l'égide les
+ * arrêtent, avant (voir `absorber`). Renvoie les dégâts magiques reçus.
  */
-function encaisser(cibles: EtatGroupe[], salve: Salve, egide = 0, sorts: Salve | null = null): { egide: number; magiques: number } {
-  let parEgide = 0;
+function encaisser(cibles: EtatGroupe[], salve: Salve, sorts: Salve | null = null): number {
   let magiques = 0;
   for (let i = 0; i < cibles.length; i++) {
     const c = cibles[i];
@@ -571,21 +592,12 @@ function encaisser(cibles: EtatGroupe[], salve: Salve, egide = 0, sorts: Salve |
     const bruts = salve.degats[i];
     const brutsSorts = sorts ? sorts.degats[i] : 0;
     if (bruts === 0 && brutsSorts === 0) continue;
-    if (bruts > 0) {
-      const bouclier = c.bouclier + egide;
-      const absorbe = Math.min(bruts, Math.min(c.nb, salve.tirs[i]) * bouclier);
-      if (egide > 0) parEgide += (absorbe * egide) / bouclier;
-      c.degats += bruts - absorbe;
-    }
-    if (brutsSorts > 0) {
-      const absorbe = Math.min(brutsSorts, Math.min(c.nb, sorts!.tirs[i]) * egide);
-      parEgide += absorbe;
-      magiques += brutsSorts - absorbe;
-      c.degats += brutsSorts - absorbe;
-    }
+    if (bruts > 0) c.degats += bruts - Math.min(bruts, Math.min(c.nb, salve.tirs[i]) * c.bouclier);
+    magiques += brutsSorts;
+    c.degats += brutsSorts;
     const detruits = Math.min(c.nb, Math.floor(c.degats / c.coque));
     c.nb -= detruits;
     c.degats = c.nb === 0 ? 0 : c.degats - detruits * c.coque;
   }
-  return { egide: parEgide, magiques };
+  return magiques;
 }

@@ -232,7 +232,7 @@ export function FournisseurJeu({ children }: { children: ReactNode }) {
       try {
         const r = await api.avancer(heures);
         if (r.ok) {
-          notifier('succes', `+${heures.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} h`);
+          notifier('succes', heures < 1 ? `+${Math.round(heures * 60)} min` : `+${heures.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} h`);
           await recharger();
           rechargerCarte();
         } else notifier('erreur', `Impossible : ${r.raison}.`);

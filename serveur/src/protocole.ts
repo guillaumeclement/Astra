@@ -110,6 +110,7 @@ export interface VueEtat {
     credits: number;
     recherches: Joueur['recherches'];
     recherche: Joueur['recherche'];
+    fileRecherches: Joueur['fileRecherches'];
     flottesEnVol: number;
     flottesMax: number;
     planetesMax: number;
@@ -229,8 +230,8 @@ export type Commande =
   /** Sans `index` : la construction en cours ; avec : l'élément `index` de la file. */
   | { action: 'annulerBatiment'; planete: number; id: IdBatiment; index?: number }
   | { action: 'recherche'; planete: number; id: IdRecherche }
-  /** La recherche en cours, remboursée au laboratoire qui l'a payée. */
-  | { action: 'annulerRecherche'; id: IdRecherche }
+  /** Sans `index` : la recherche en cours, remboursée au laboratoire qui l'a payée ; avec : l'élément `index` de la file. */
+  | { action: 'annulerRecherche'; id: IdRecherche; index?: number }
   | { action: 'unites'; planete: number; id: IdUnite | IdAgent | IdMissile; nb: number }
   | { action: 'abri'; planete: number; unites: Vaisseaux; versAbri: boolean }
   | { action: 'abriParDefaut'; planete: number; valeur: boolean }

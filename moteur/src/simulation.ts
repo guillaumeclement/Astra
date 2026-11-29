@@ -5,7 +5,7 @@
  * d'une heure ou d'un mois coûte la même chose par événement. C'est ce qui rend
  * le rattrapage au chargement quasi instantané.
  */
-import { demarrerSuivante } from './commandes.ts';
+import { demarrerRechercheSuivante, demarrerSuivante } from './commandes.ts';
 import { BATIMENTS, RECHERCHES } from './contenu.ts';
 import { coutNiveau, mettreAJour, recalculer, total } from './economie.ts';
 import { arriveeReseau, paie, rafle, retourReseau } from './espions.ts';
@@ -108,6 +108,15 @@ function traiter(m: Monde, ev: Evenement): void {
         }
       }
       m.stats.recherches++;
+      demarrerRechercheSuivante(m, j); // la file de recherche continue
+      return;
+    }
+
+    case 'repriseRecherche': {
+      const j = m.joueurs[ev.joueur];
+      if (j.repriseRecherche !== ev.t) return; // tentative caduque
+      j.repriseRecherche = null;
+      demarrerRechercheSuivante(m, j);
       return;
     }
 
@@ -115,9 +124,12 @@ function traiter(m: Monde, ev: Evenement): void {
       const f = m.flottes.get(ev.flotte);
       if (!f || f.enRetour || f.arrivee !== ev.t) return;
       traiterArrivee(m, f);
-      // Une livraison peut débloquer une file de construction en attente de ressources.
+      // Une livraison peut débloquer une file de construction ou de recherche en attente de ressources.
       const cible = planeteEn(m, f.cible);
-      if (cible) demarrerSuivante(m, cible);
+      if (cible) {
+        demarrerSuivante(m, cible);
+        demarrerRechercheSuivante(m, m.joueurs[cible.proprietaire]);
+      }
       return;
     }
 

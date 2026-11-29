@@ -181,7 +181,9 @@ const AVANCE_MAX = 168;
 function AvanceRapide() {
   const { avance, avancerTemps } = useJeu();
   const [ouvert, setOuvert] = useState(false);
-  const [heures, setHeures] = useState(1);
+  const [duree, setDuree] = useState(1);
+  const [unite, setUnite] = useState<'min' | 'h'>('h');
+  const heures = unite === 'min' ? duree / 60 : duree;
   if (avance !== null) {
     return (
       <span className="avance-en-cours" role="status">
@@ -205,8 +207,20 @@ function AvanceRapide() {
             void avancerTemps(heures);
           }}
         >
-          <input type="number" min={0.1} max={AVANCE_MAX} step="any" value={heures} onChange={(e) => setHeures(e.target.valueAsNumber)} aria-label="Heures à avancer" autoFocus />
-          <span>h</span>
+          <input
+            type="number"
+            min={unite === 'min' ? 1 : 0.1}
+            max={unite === 'min' ? AVANCE_MAX * 60 : AVANCE_MAX}
+            step="any"
+            value={duree}
+            onChange={(e) => setDuree(e.target.valueAsNumber)}
+            aria-label="Durée à avancer"
+            autoFocus
+          />
+          <select value={unite} onChange={(e) => setUnite(e.target.value as 'min' | 'h')} aria-label="Unité">
+            <option value="min">min</option>
+            <option value="h">h</option>
+          </select>
           <button className="bouton bouton-principal" type="submit" disabled={!valide}>
             Avancer
           </button>

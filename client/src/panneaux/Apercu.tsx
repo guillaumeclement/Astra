@@ -23,6 +23,7 @@ export function Apercu() {
   const c = planete.construction;
   const enFile = planete.fileBatiments.length;
   const r = etat.joueur.recherche;
+  const fileR = etat.joueur.fileRecherches;
   const deficit = planete.energie.production < planete.energie.consommation;
   const debitEnCours = debitActuel({ ...planete, stock });
   const mesReliques = new Set(etat.reliques.filter((x) => x.detenteur?.statut === 'moi').map((x) => x.ressource));
@@ -145,14 +146,22 @@ export function Apercu() {
               }
             </Activite>
             <Activite titre="Recherche" vide="Aucune recherche en cours" surClic={() => allerA('recherche')}>
-              {r && (
+              {r ?
                 <>
                   <strong>
                     {RECHERCHES[r.id].nom} niveau {r.niveau}
                   </strong>
                   <CompteARebours fin={r.fin} t={t} />
+                  {fileR.length > 0 && <span className="texte-faible">+{fileR.length} en file</span>}
                 </>
-              )}
+              : fileR.length > 0 && (
+                  <>
+                    <strong>{RECHERCHES[fileR[0].id].nom}</strong>
+                    <span className="avertissement">en attente de ressources</span>
+                    {fileR.length > 1 && <span className="texte-faible">+{fileR.length - 1} en file</span>}
+                  </>
+                )
+              }
             </Activite>
             <Activite titre="Chantier" vide="Chantier à l'arrêt" surClic={ouvrirAtelier('chantierSpatial')}>
               {planete.chantier[0] && <LotEnCours lot={planete.chantier[0]} t={t} />}

@@ -148,6 +148,26 @@ export function demarrerSuivante(m: Monde, p: Planete): void {
 }
 
 /** Programme la prochaine tentative : quand le débit actuel aura comblé le manque. */
+/** Comme `programmerReprise`, pour la tête de la file des recherches (payée par son laboratoire `p`). */
+function programmerRepriseRecherche(m: Monde, j: Joueur, p: Planete, cout: Res): void {
+  const t = m.t + delaiAvantPaiement(m, j, p, cout);
+  if (j.repriseRecherche !== null && j.repriseRecherche > m.t && j.repriseRecherche <= t) return; // déjà prévue plus tôt
+  j.repriseRecherche = t;
+  planifier(m, { t, type: 'repriseRecherche', joueur: j.id });
+}
+
+/** Délai avant de réessayer de payer ce coût sur cette planète : quand la production devrait suffire, au plus une heure. */
+function delaiAvantPaiement(m: Monde, j: Joueur, p: Planete, cout: Res): number {
+  const debit = { ...debitActuel(p), credits: debitTresor(m, j) };
+  const stock = disponible(m, p);
+  let dt = 0;
+  for (const r of RESSOURCES) {
+    const manque = cout[r] - stock[r];
+    if (manque > 0) dt = Math.max(dt, debit[r] > 0 ? manque / debit[r] : HEURE);
+  }
+  return Math.min(HEURE, Math.max(1, Math.ceil(dt) + 1));
+}
+
 function programmerReprise(m: Monde, p: Planete, cout: Res): void {
   // Les crédits viennent du trésor, que toutes les planètes du joueur alimentent (et entament : on réessaie au plus tard dans l'heure).
   const j = m.joueurs[p.proprietaire];
@@ -188,6 +208,18 @@ export function annulerBatiment(m: Monde, joueurId: number, planeteId: number, i
   return OK;
 }
 
+/** Recherches par joueur, celle en cours comprise. */
+export const MAX_FILE_RECHERCHES = 10;
+
+/** Niveaux de recherche une fois la recherche en cours et la file terminées. */
+export function niveauxRecherchePrevus(j: Pick<Joueur, 'recherches' | 'recherche' | 'fileRecherches'>): Record<IdRecherche, number> {
+  const n = { ...j.recherches };
+  if (j.recherche) n[j.recherche.id] = j.recherche.niveau;
+  for (const r of j.fileRecherches) n[r.id]++;
+  return n;
+}
+
+/** Lance une recherche tout de suite, payée par ce laboratoire (les bots ; le joueur passe par la file). */
 export function lancerRecherche(m: Monde, joueurId: number, planeteId: number, id: IdRecherche): Resultat {
   const p = planeteDe(m, joueurId, planeteId);
   if (!p) return echec('planète invalide');
@@ -195,16 +227,65 @@ export function lancerRecherche(m: Monde, joueurId: number, planeteId: number, i
   const def = RECHERCHES[id];
   const j = m.joueurs[joueurId];
   if (j.recherche) return echec('recherche déjà en cours');
+  if (j.fileRecherches.length > 0) return echec('des recherches attendent en file');
   if (!prerequisOk(j, p, def.prerequis)) return echec('prérequis manquants');
   mettreAJour(p, m.t);
-  const niveau = j.recherches[id] + 1;
-  const cout = coutNiveau(def, niveau);
+  const cout = coutNiveau(def, j.recherches[id] + 1);
   if (!peutPayer(disponible(m, p), cout)) return echec('ressources insuffisantes');
   payer(m, p, cout);
+  commencerRecherche(m, j, p, id, cout);
+  return OK;
+}
+
+function commencerRecherche(m: Monde, j: Joueur, p: Planete, id: IdRecherche, cout: Res): void {
+  const niveau = j.recherches[id] + 1;
   const fin = m.t + dureeRecherche(m, cout, p.batiments.laboratoire);
   j.recherche = { id, niveau, fin, planete: p.id };
+  j.repriseRecherche = null; // une éventuelle tentative programmée devient caduque
   planifier(m, { t: fin, type: 'finRecherche', joueur: j.id });
+}
+
+/**
+ * Met une recherche en file, payée au démarrage par le laboratoire de cette planète : elle démarre
+ * tout de suite si rien n'est en cours et que les ressources suffisent. Comme pour les bâtiments,
+ * on peut la mettre en file sans les ressources, et les prérequis comptent les niveaux en file
+ * (recherches, et bâtiments de la planète).
+ */
+export function mettreRechercheEnFile(m: Monde, joueurId: number, planeteId: number, id: IdRecherche): Resultat {
+  const p = planeteDe(m, joueurId, planeteId);
+  if (!p) return echec('planète invalide');
+  if (!Object.hasOwn(RECHERCHES, id)) return echec('recherche inconnue');
+  const j = m.joueurs[joueurId];
+  if ((j.recherche ? 1 : 0) + j.fileRecherches.length >= MAX_FILE_RECHERCHES) return echec(`file de recherche pleine (${MAX_FILE_RECHERCHES})`);
+  if (!prerequisOk({ recherches: niveauxRecherchePrevus(j) }, { batiments: niveauxPrevus(p) }, RECHERCHES[id].prerequis)) return echec('prérequis manquants');
+  j.fileRecherches.push({ id, planete: p.id });
+  demarrerRechercheSuivante(m, j);
   return OK;
+}
+
+/**
+ * Démarre la tête de la file des recherches si rien n'est en cours. Une recherche dont le
+ * laboratoire a disparu ou dont les prérequis manquent quitte la file ; faute de ressources,
+ * la tête attend et une nouvelle tentative est programmée.
+ */
+export function demarrerRechercheSuivante(m: Monde, j: Joueur): void {
+  if (j.recherche) return;
+  while (j.fileRecherches.length > 0) {
+    const { id, planete } = j.fileRecherches[0];
+    const p = planeteDe(m, j.id, planete);
+    const def = RECHERCHES[id];
+    if (!p || !prerequisOk(j, p, def.prerequis)) {
+      j.fileRecherches.shift();
+      continue;
+    }
+    mettreAJour(p, m.t);
+    const cout = coutNiveau(def, j.recherches[id] + 1);
+    if (!peutPayer(disponible(m, p), cout)) return programmerRepriseRecherche(m, j, p, cout);
+    j.fileRecherches.shift();
+    payer(m, p, cout);
+    commencerRecherche(m, j, p, id, cout);
+    return;
+  }
 }
 
 /**
@@ -212,16 +293,25 @@ export function lancerRecherche(m: Monde, joueurId: number, planeteId: number, i
  * l'a payée. `id` protège d'un clic arrivé après la fin. L'événement de fin
  * devient caduc (sa date ne correspond plus à aucune recherche).
  */
-export function annulerRecherche(m: Monde, joueurId: number, id: IdRecherche): Resultat {
+/** Sans `index` : la recherche en cours, remboursée au laboratoire qui l'a payée ; avec : l'élément `index` de la file. */
+export function annulerRecherche(m: Monde, joueurId: number, id: IdRecherche, index?: number): Resultat {
   const j = m.joueurs[joueurId];
-  const r = j?.recherche;
+  if (!j) return echec('joueur inconnu');
+  if (index !== undefined) {
+    if (!Number.isSafeInteger(index) || j.fileRecherches[index]?.id !== id) return echec('la file a changé');
+    j.fileRecherches.splice(index, 1);
+    demarrerRechercheSuivante(m, j); // la tête de file a peut-être changé
+    return OK;
+  }
+  const r = j.recherche;
   if (!r || r.id !== id) return echec('cette recherche est terminée');
   const p = planeteDe(m, joueurId, r.planete);
   if (p) {
     mettreAJour(p, m.t);
     crediter(p.stock, coutNiveau(RECHERCHES[r.id], r.niveau));
   }
-  j.recherche = null;
+  j.recherche = null; // l'événement de fin devient caduc
+  demarrerRechercheSuivante(m, j);
   return OK;
 }
 
@@ -245,6 +335,7 @@ export function abandonnerPlanete(m: Monde, joueurId: number, planeteId: number)
   }
   if (j.reseaux.some((id) => m.reseaux.get(id)?.origine === p.id)) return echec('des espions sont partis de cette planète');
   if (j.recherche?.planete === p.id) return echec('une recherche est en cours dans son laboratoire');
+  if (j.fileRecherches.some((r) => r.planete === p.id)) return echec('des recherches en file utilisent son laboratoire');
   if (m.bourse.ordres.some((o) => o.joueur === joueurId && o.planete === p.id)) return echec('elle a des ordres ouverts à la bourse');
   if (reliquesSur(m, p).length > 0) return echec('elle porte une relique');
   tresor(m, j);

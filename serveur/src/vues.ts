@@ -122,6 +122,7 @@ export function vueEtat(partie: Partie): VueEtat {
       credits,
       recherches: j.recherches,
       recherche: j.recherche,
+      fileRecherches: j.fileRecherches,
       flottesEnVol: j.flottesEnVol,
       flottesMax: maxFlottes(j),
       planetesMax: maxPlanetes(j),

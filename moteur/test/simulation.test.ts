@@ -14,6 +14,8 @@ import {
   envoyerFlotte,
   lancerMissiles,
   lancerRecherche,
+  mettreRechercheEnFile,
+  niveauxRecherchePrevus,
   niveauxPrevus,
   rappelerFlotte,
   type Resultat,
@@ -1298,8 +1300,10 @@ test('une recherche qui manque de métal et de cristal les reçoit d’une autre
   bot.bot!.competence = 0.9;
   bot.recherches.informatique = 4;
   const pa = installerPlanetePrincipale(m, bot)!;
-  // Recherches avancées : la suivante coûte trop cher pour une seule planète.
+  // Recherches avancées : la suivante coûte trop cher pour une seule planète. L'Astrophysique est hors jeu (déjà
+  // au-delà de son objectif) : elle demande aussi de l'hydrogène, et passerait en tête.
   for (const id of IDS_RECHERCHES) bot.recherches[id] = 7;
+  bot.recherches.astrophysique = 20;
   Object.assign(pa.batiments, { mineMetal: 24, laboratoire: 12 });
   recalculer(m, pa);
   pa.stock = res(0, 0, 0, { credits: 1e6 });
@@ -1859,4 +1863,62 @@ test('une recherche annulée est remboursée au laboratoire et ne se termine pas
   avancerJusqua(m, fin + 1);
   assert.equal(j.recherches.energie, 0, 'l’ancienne fin ne compte plus');
   assert.ok(lancerRecherche(m, 0, p.id, 'energie').ok, 'on peut la relancer');
+});
+
+test('file de recherche : en file même sans ressources, payée au démarrage, les niveaux et prérequis comptent la file', () => {
+  const m = mondeVide();
+  const j = m.joueurs[0];
+  const p = m.planetes[0];
+  p.batiments.laboratoire = 1;
+  p.stock = res(0, 10_000, 10_000);
+  j.credits = 10_000;
+  // Énergie 1 démarre aussitôt ; Énergie 2 attend son tour (son coût n'est pas encore pris).
+  assert.ok(mettreRechercheEnFile(m, 0, p.id, 'energie').ok);
+  assert.equal(j.recherche?.niveau, 1);
+  const cristal = p.stock.cristal;
+  assert.ok(mettreRechercheEnFile(m, 0, p.id, 'energie').ok);
+  assert.equal(p.stock.cristal, cristal, 'pas payée en file');
+  assert.deepEqual(j.fileRecherches, [{ id: 'energie', planete: p.id }]);
+  assert.equal(niveauxRecherchePrevus(j).energie, 2);
+  // Une autre recherche s'ajoute derrière ; une recherche dont les prérequis manquent, non.
+  assert.ok(mettreRechercheEnFile(m, 0, p.id, 'informatique').ok);
+  assert.ok(!mettreRechercheEnFile(m, 0, p.id, 'fissionControlee').ok);
+  // Les bots lancent sans file : refusé tant que la file du joueur n'est pas vide.
+  assert.ok(!lancerRecherche(m, 0, p.id, 'armement').ok);
+
+  // Énergie 1 finie : Énergie 2 démarre, payée à ce moment-là.
+  const fin1 = j.recherche!.fin;
+  avancerJusqua(m, fin1);
+  assert.equal(j.recherches.energie, 1);
+  assert.equal(j.recherche?.id, 'energie');
+  assert.equal(j.recherche?.niveau, 2);
+  assert.ok(p.stock.cristal < cristal);
+  // Retirer un élément de la file ; annuler la recherche en cours lance la suivante.
+  assert.ok(!annulerRecherche(m, 0, 'energie', 0).ok, "l'élément 0 est l'Informatique");
+  assert.ok(annulerRecherche(m, 0, 'energie').ok);
+  assert.equal(j.recherche?.id, 'informatique');
+  assert.deepEqual(j.fileRecherches, []);
+});
+
+test('file de recherche : la tête attend ses ressources et démarre seule à leur arrivée', () => {
+  const m = mondeVide();
+  const j = m.joueurs[0];
+  const p = m.planetes[0];
+  p.batiments.laboratoire = 1;
+  p.stock = res(0, 0, 0);
+  j.credits = 0;
+  assert.ok(mettreRechercheEnFile(m, 0, p.id, 'energie').ok);
+  assert.ok(j.recherche === null, 'elle attend ses ressources');
+  assert.ok(j.repriseRecherche !== null, 'une nouvelle tentative est programmée');
+  p.stock = res(0, 10_000, 10_000);
+  j.credits = 10_000;
+  avancerJusqua(m, j.repriseRecherche!);
+  const enCours = (x: Joueur): Joueur['recherche'] => x.recherche; // relu après l'événement
+  assert.equal(enCours(j)?.id, 'energie');
+  assert.deepEqual(j.fileRecherches, []);
+  // Le laboratoire d'une recherche en file ne peut pas être abandonné.
+  const colonie = creerPlanete(m, j, { ...p.coord, p: p.coord.p === 15 ? 14 : p.coord.p + 1 }, 'Colonie');
+  colonie.batiments.laboratoire = 1;
+  assert.ok(mettreRechercheEnFile(m, 0, colonie.id, 'informatique').ok);
+  assert.ok(!abandonnerPlanete(m, 0, colonie.id).ok);
 });

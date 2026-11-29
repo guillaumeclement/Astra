@@ -23,7 +23,7 @@ import type { Bourse, ConfigMonde, EtatBot, Evenement, Flotte, Joueur, Monde, Pl
 
 const FORMAT = 'sauvegarde-moteur';
 /** À incrémenter à chaque changement de structure, avec une migration dans `deserialiser`. */
-export const VERSION_SAUVEGARDE = 27;
+export const VERSION_SAUVEGARDE = 28;
 
 type BotDonnees = Omit<EtatBot, 'rng'> & { rng: number[] };
 type JoueurDonnees = Omit<Joueur, 'rapports' | 'bot'> & { rapports: Rapport[]; bot: BotDonnees | null };
@@ -200,6 +200,13 @@ export function deserialiser(texte: string): PartieChargee {
     s.monde.stats = { ...statsV26(), ...s.monde.stats };
   }
   // v27 : fermes −40 % (28/11/2026). Rien à convertir : la production des planètes est recalculée ci-dessous.
+  // v28 : file de recherches, vide.
+  if (s.version < 28) {
+    for (const j of s.monde.joueurs as Ancien[]) {
+      j.fileRecherches ??= [];
+      j.repriseRecherche ??= null;
+    }
+  }
   const monde = depuisDonnees(s.monde);
   // Après migration, les caches (production, énergie) sont recalculés.
   if (migree) for (const p of monde.planetes) if (!p.detruite) recalculer(monde, p);

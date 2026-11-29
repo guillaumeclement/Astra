@@ -30,6 +30,8 @@ export function supprimerJoueur(m: Monde, j: Joueur): void {
   for (const id of j.planetes) detruirePlanete(m, m.planetes[id]);
   j.planetes = [];
   j.recherche = null;
+  j.fileRecherches = [];
+  j.repriseRecherche = null;
   j.rapports.clear();
   j.messages = [];
   j.prochainePaie = null;

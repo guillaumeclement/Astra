@@ -50,7 +50,7 @@ const SORTS: Record<Sort, string> = {
   kamikaze: 'Avant le combat : se sacrifie et détruit une unité adverse au hasard (jamais un léviathan).',
   martyre: 'Tué au combat : détruit une unité adverse au hasard (jamais une unité magique ni un léviathan).',
   deflagration: 'Chaque round : dégâts qui ignorent les boucliers, sur toutes les unités adverses (léviathan et mages compris). Seuls les dômes et l’égide les arrêtent.',
-  egide: 'Chaque round : son égide est partagée entre toutes les unités de son camp.',
+  egide: 'Chaque round : absorbe des dégâts visant son camp, comme un dôme, quelle que soit la taille des tirs.',
   invocation: 'Attaque ×(1 + log₁₀ du nombre d’invocateurs) : ×2 à 10, ×4 à 1 000. Bonus +10 % par niveau de Maîtrise des arcanes.',
 };
 
@@ -271,7 +271,7 @@ function CarteUnite(props: { id: IdUnite; def: DefUnite; possedes: number; stock
         )}
         {def.egide !== undefined && (
           <div>
-            <dt>Égide</dt>
+            <dt>Égide / round</dt>
             <dd>{nombre(def.egide)}</dd>
           </div>
         )}

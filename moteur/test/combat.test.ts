@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Rng } from '../src/aleatoire.ts';
 import { combattre, groupesCombat, type GroupeCombat } from '../src/combat.ts';
 import { zeroRecherches } from '../src/economie.ts';
+import { VAISSEAUX } from '../src/contenu.ts';
 import type { Joueur } from '../src/types.ts';
 
 const chasseurs = (nb: number): GroupeCombat => ({ unite: 'chasseur', estDefense: false, nb, attaque: 45, bouclier: 12, coque: 370 });
@@ -208,12 +209,18 @@ test('le coût ne dépend pas du nombre de vaisseaux', () => {
 const joueurSans = (recherches: Partial<Record<string, number>> = {}) => ({ recherches: { ...zeroRecherches(), ...recherches } }) as unknown as Joueur;
 
 test('la déflagration passe les boucliers, touche le léviathan et les unités magiques, et suit la Maîtrise des arcanes', () => {
-  // Un tir ordinaire de 150 ricocherait sur le bouclier du léviathan (42 000) : le sort porte en entier.
+  // Un tir ordinaire de 150 ricocherait sur le bouclier du léviathan (42 000) : le sort porte en entier, et
+  // ronge sa coque énorme au maximum (× 2).
   const r = combattre(groupesCombat(joueurSans(), { mageOffensif: 10 }), groupesCombat(joueurSans(), { leviathan: 1 }), 1);
-  assert.deepEqual(r.magie.degatsMagiques, { attaquant: 1500, defenseur: 0 });
+  assert.deepEqual(r.magie.degatsMagiques, { attaquant: 3000, defenseur: 0 });
   // Maîtrise des arcanes 5 : +50 % de dégâts.
   const fort = combattre(groupesCombat(joueurSans({ arcanes: 5 }), { mageOffensif: 10 }), groupesCombat(joueurSans(), { leviathan: 1 }), 1);
-  assert.equal(fort.magie.degatsMagiques?.attaquant, 2250);
+  assert.equal(fort.magie.degatsMagiques?.attaquant, 4500);
+  // Un cuirassé (coque 6 000) : × √(6 000 / 1 500) = × 2 ; une batterie plasma (7 000), comme toute défense : × 1.
+  const cuirasse = combattre(groupesCombat(joueurSans(), { mageOffensif: 10 }), groupesCombat(joueurSans(), { cuirasse: 1 }), 1);
+  assert.equal(cuirasse.magie.degatsMagiques?.attaquant, 3000);
+  const plasma = combattre(groupesCombat(joueurSans(), { mageOffensif: 10 }), groupesCombat(joueurSans(), {}, { plasma: 1 }), 1);
+  assert.equal(plasma.magie.degatsMagiques?.attaquant, 1500);
   // Les exorcistes n'y font rien, et les maîtres magiciens (insensibles aux autres sorts) sont touchés.
   const protege = combattre(
     groupesCombat(joueurSans(), { mageOffensif: 10 }),
@@ -225,21 +232,23 @@ test('la déflagration passe les boucliers, touche le léviathan et les unités 
   assert.ok(protege.defenseur.find((g) => g.unite === 'maitreMagicien')!.nb < 20 || protege.defenseur.find((g) => g.unite === 'exorciste')!.nb < 20);
 });
 
-test("l'égide partage le bouclier des mages défensifs entre toutes les unités de leur camp", () => {
-  // 25 mages pour 125 unités : +50 de bouclier chacune. Un tir de chasseur (45) est alors entièrement absorbé.
-  const avec = combattre(groupesCombat(joueurSans(), { chasseur: 50 }), groupesCombat(joueurSans(), { chasseur: 100, mageDefensif: 25 }));
-  assert.equal(avec.magie.egide?.defenseur, 50);
-  assert.equal(avec.defenseur.find((g) => g.unite === 'chasseur')!.nb, 100);
-  assert.ok((avec.magie.absorbeEgide?.defenseur ?? 0) > 0);
-  const sans = combattre(groupesCombat(joueurSans(), { chasseur: 50 }), groupesCombat(joueurSans(), { chasseur: 100 }));
-  assert.ok(sans.defenseur[0].nb < 100);
-  // Au plus l'égide d'un mage par unité, même avec une armée de mages ; la Maîtrise des arcanes la renforce.
-  const plein = combattre(groupesCombat(joueurSans(), { chasseur: 1 }), groupesCombat(joueurSans({ arcanes: 4 }), { mageDefensif: 40 }), 1);
-  assert.equal(plein.magie.egide?.defenseur, 350);
+test("l'égide est un dôme mobile : chaque mage défensif absorbe sa part des tirs visant son camp, gros ou petits", () => {
+  const egide = VAISSEAUX.mageDefensif.egide!;
+  // Un cuirassé tire 900 par coup : six mages arrêtent tout, alors qu'un bouclier par unité n'y pouvait rien.
+  const avec = combattre(groupesCombat(joueurSans(), { cuirasse: 1 }), groupesCombat(joueurSans(), { chasseur: 10, mageDefensif: 6 }), 1);
+  assert.equal(avec.magie.egide?.defenseur, 6 * egide);
+  assert.equal(avec.magie.absorbeEgide?.defenseur, 900);
+  assert.equal(avec.defenseur.find((g) => g.unite === 'chasseur')!.nb, 10);
+  const sans = combattre(groupesCombat(joueurSans(), { cuirasse: 1 }), groupesCombat(joueurSans(), { chasseur: 10 }), 1);
+  assert.ok(sans.defenseur[0].nb < 10);
+  // Au-delà de sa capacité, le reste passe ; la Maîtrise des arcanes la renforce (+10 % par niveau).
+  const juste = combattre(groupesCombat(joueurSans(), { cuirasse: 10 }), groupesCombat(joueurSans({ arcanes: 4 }), { chasseur: 100, mageDefensif: 10 }), 1);
+  assert.ok(Math.abs(juste.magie.egide!.defenseur - 10 * egide * 1.4) < 1e-9);
+  assert.ok(Math.abs(juste.magie.absorbeEgide!.defenseur - 10 * egide * 1.4) < 1e-9);
 });
 
 test("seule l'égide arrête la déflagration", () => {
-  // 4 sorts de 150 sur des mages défensifs qui portent chacun 250 d'égide : tout est arrêté.
+  // 4 sorts de 150 (600) contre l'égide de 10 mages défensifs (3 500 par round) : tout est arrêté.
   const r = combattre(groupesCombat(joueurSans(), { mageOffensif: 4 }), groupesCombat(joueurSans(), { mageDefensif: 10 }), 1);
   assert.equal(r.magie.degatsMagiques?.attaquant, 0);
   assert.equal(r.magie.absorbeEgide?.defenseur, 600);

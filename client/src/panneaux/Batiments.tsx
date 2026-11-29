@@ -14,7 +14,9 @@ import {
   IDS_RECHERCHES,
   MAGIE,
   MAX_FILE_BATIMENTS,
+  MAX_FILE_RECHERCHES,
   niveauxPrevus,
+  niveauxRecherchePrevus,
   PRODUCTION as REGLES_PRODUCTION,
   peutPayer,
   prerequisOk,
@@ -200,55 +202,131 @@ export function Recherche() {
   const { etat, planete, commande } = useJeu();
   const t = useHorloge();
   const stock = stockA(etat, planete, t);
-  const enCours = etat.joueur.recherche;
   const labo = planete.batiments.laboratoire;
+  // Comme pour les bâtiments, les cartes montrent le niveau qui suit la file, payé par le laboratoire de cette planète.
+  const prevues = niveauxRecherchePrevus(etat.joueur);
+  const batiments = niveauxPrevus(planete);
+  const nbEnFile = (etat.joueur.recherche ? 1 : 0) + etat.joueur.fileRecherches.length;
 
   return (
     <Panneau titre="Recherche" sousTitre={labo > 0 ? `Laboratoire de ${planete.nom} (niveau ${labo})` : `${planete.nom} n'a pas de laboratoire`}>
-      {enCours && (
-        <div className="bandeau-encours">
-          <Icone nom={ICONE_RECHERCHE[enCours.id]} />
-          <span>
-            {RECHERCHES[enCours.id].nom} → niveau {enCours.niveau}
-          </span>
-          <CompteARebours fin={enCours.fin} t={t} />
-          <button
-            className="bouton-icone"
-            aria-label="Annuler (remboursé)"
-            title="Annuler (remboursé)"
-            onClick={() => void commande({ action: 'annulerRecherche', id: enCours.id }, `${RECHERCHES[enCours.id].nom} : annulée`)}
-          >
-            <Icone nom="fermer" taille={14} />
-          </button>
-        </div>
-      )}
+      <FileRecherches t={t} />
       <div className="grille-cartes">
         {IDS_RECHERCHES.map((id) => {
           const def = RECHERCHES[id];
-          const niveau = etat.joueur.recherches[id];
+          const niveau = prevues[id];
           const cout = coutNiveau(def, niveau + 1);
-          const ok = prerequisOk(etat.joueur, planete, def.prerequis);
+          const ok = prerequisOk({ recherches: prevues }, { batiments }, def.prerequis);
           return (
             <Carte
               key={id}
               id={id}
               icone={ICONE_RECHERCHE[id]}
               nom={def.nom}
-              niveau={niveau}
+              niveau={etat.joueur.recherches[id]}
+              niveauPrevu={niveau}
               description={DESCRIPTION_RECHERCHE[id]}
               effets={effetRecherche(id, niveau)}
               cout={cout}
               stock={stock}
               prodParSec={debitA(etat, planete, t)}
               duree={dureeRecherche(etat, cout, labo)}
-              manquants={ok ? [] : manquants(def.prerequis, etat.joueur.recherches, planete.batiments)}
-              occupe={enCours ? (enCours.id === id ? 'En cours' : 'Une recherche est déjà en cours') : null}
-              surAmeliorer={() => commande({ action: 'recherche', planete: planete.id, id }, `${def.nom} : recherche lancée`)}
+              manquants={ok ? [] : manquants(def.prerequis, prevues, batiments)}
+              occupe={nbEnFile >= MAX_FILE_RECHERCHES ? 'File pleine' : null}
+              // Payée au démarrage : on peut toujours mettre en file, même sans les ressources.
+              fileDispo
+              enFile={nbEnFile > 0}
+              surAmeliorer={() =>
+                commande(
+                  { action: 'recherche', planete: planete.id, id },
+                  nbEnFile > 0 || !peutPayer(stock, cout) ? `${def.nom} ${niveau + 1} : ajoutée à la file` : `${def.nom} : recherche lancée`,
+                )
+              }
             />
           );
         })}
       </div>
     </Panneau>
+  );
+}
+
+/**
+ * La recherche en cours puis la file, chacune avec son laboratoire. Fins estimées en enchaînant les
+ * durées ; une recherche qui manque de ressources à son tour attend en tête de file.
+ */
+function FileRecherches({ t }: { t: number }) {
+  const { etat, commande } = useJeu();
+  const enCours = etat.joueur.recherche;
+  const file = etat.joueur.fileRecherches;
+  if (!enCours && file.length === 0) return null;
+  const labo = (id: number): Planete | undefined => etat.planetes.find((p) => p.id === id);
+  const niveaux = { ...etat.joueur.recherches };
+  if (enCours) niveaux[enCours.id] = enCours.niveau;
+  // Rien en cours mais une file : la tête attend les ressources de son laboratoire (null : une ressource n'est pas produite).
+  const tete = file[0];
+  const laboTete = tete && labo(tete.planete);
+  const attente =
+    enCours || !tete || !laboTete ? 0 : delaiAvantPaiement(stockA(etat, laboTete, t), coutNiveau(RECHERCHES[tete.id], niveaux[tete.id] + 1), debitA(etat, laboTete, t));
+  let fin = enCours ? enCours.fin : t + (attente ?? 0);
+  const lignes = file.map((r, index) => {
+    const p = labo(r.planete);
+    fin += dureeRecherche(etat, coutNiveau(RECHERCHES[r.id], niveaux[r.id] + 1), p?.batiments.laboratoire ?? 0);
+    niveaux[r.id]++;
+    return { ...r, index, niveau: niveaux[r.id], fin, nomLabo: p?.nom ?? '?' };
+  });
+  const laboEnCours = enCours && labo(enCours.planete);
+  const retirer = (id: IdRecherche, index?: number): void =>
+    void commande({ action: 'annulerRecherche', id, ...(index === undefined ? {} : { index }) }, `${RECHERCHES[id].nom} : annulée`);
+
+  return (
+    <div className="file-chantier file-batiments">
+      <h3>
+        File de recherche{' '}
+        <span className="texte-faible">
+          {lignes.length + (enCours ? 1 : 0)}/{MAX_FILE_RECHERCHES}
+        </span>
+      </h3>
+      <ul>
+        {enCours && (
+          <li className="en-cours">
+            <span>
+              <Icone nom={ICONE_RECHERCHE[enCours.id]} taille={16} />
+              <span className="file-nom">
+                {RECHERCHES[enCours.id].nom} → {enCours.niveau}
+                <small className="texte-faible">{laboEnCours?.nom}</small>
+              </span>
+            </span>
+            <Progression
+              debut={enCours.fin - dureeRecherche(etat, coutNiveau(RECHERCHES[enCours.id], enCours.niveau), laboEnCours?.batiments.laboratoire ?? 0)}
+              fin={enCours.fin}
+              t={t}
+            />
+            <CompteARebours fin={enCours.fin} t={t} />
+            <button className="bouton-icone" aria-label="Annuler (remboursé)" title="Annuler (remboursé)" onClick={() => retirer(enCours.id)}>
+              <Icone nom="fermer" taille={14} />
+            </button>
+          </li>
+        )}
+        {lignes.map((e, i) => (
+          <li key={`${e.index}-${e.id}`} className={i === 0 && !enCours ? 'en-attente' : undefined}>
+            <span>
+              <Icone nom={ICONE_RECHERCHE[e.id]} taille={16} />
+              <span className="file-nom">
+                {RECHERCHES[e.id].nom} → {e.niveau}
+                <small className="texte-faible">{e.nomLabo}</small>
+                {i === 0 && !enCours && (
+                  <small className="avertissement">{attente === null ? 'Ressource non produite' : `Ressources dans ${duree(attente)}`}</small>
+                )}
+              </span>
+            </span>
+            <span className="compte">{attente === null ? '—' : duree(e.fin - t)}</span>
+            <button className="bouton-icone" aria-label="Retirer de la file" title="Retirer de la file" onClick={() => retirer(e.id, e.index)}>
+              <Icone nom="fermer" taille={14} />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
