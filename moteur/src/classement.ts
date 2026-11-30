@@ -4,9 +4,31 @@
  * unités de combat. Économie : la production horaire, pondérée par la valeur
  * des ressources.
  */
-import { AGENTS, DEFENSES, MISSILES, REGLES, res, RESSOURCES, VAISSEAUX, VALEUR, type IdVaisseau } from './contenu.ts';
-import { entrees, reliquesDe, sommeCouts, total } from './economie.ts';
+import { AGENTS, DEFENSES, MISSILES, REGLES, res, RESSOURCES, VAISSEAUX, VALEUR, type IdVaisseau, type Res } from './contenu.ts';
+import { reliquesDe, sommeCouts, total } from './economie.ts';
 import type { Joueur, Monde, Vaisseaux } from './types.ts';
+
+/** Coût total (toutes ressources) d'une unité de chaque type, calculé une fois. */
+function coutsTotaux<K extends string>(defs: Record<K, { cout: Res }>): Record<K, number> {
+  const out = {} as Record<K, number>;
+  for (const id in defs) out[id] = total(defs[id].cout);
+  return out;
+}
+const COUTS = { vaisseaux: coutsTotaux(VAISSEAUX), defenses: coutsTotaux(DEFENSES), agents: coutsTotaux(AGENTS), missiles: coutsTotaux(MISSILES) };
+
+/**
+ * Ressources investies dans ces unités. Même résultat que `total(sommeCouts(…))`, sans rien allouer :
+ * coûts et effectifs sont entiers, la somme est exacte dans les deux cas. Les points se lisent des
+ * milliers de fois par réveil de bot (protection des débutants) : c'était 18 % du temps de calcul.
+ */
+function investi<K extends string>(unites: Partial<Record<K, number>>, couts: Record<K, number>): number {
+  let s = 0;
+  for (const id in unites) {
+    const n = unites[id];
+    if (n !== undefined && n > 0) s += n * couts[id];
+  }
+  return s;
+}
 
 /** Points d'un joueur, hors flottes en vol (rapide : ne parcourt que ses planètes). */
 export function pointsApprox(m: Monde, j: Joueur): number {
@@ -14,11 +36,11 @@ export function pointsApprox(m: Monde, j: Joueur): number {
   for (const id of j.planetes) {
     const p = m.planetes[id];
     unites +=
-      total(sommeCouts(p.vaisseaux, VAISSEAUX)) +
-      total(sommeCouts(p.abri, VAISSEAUX)) +
-      total(sommeCouts(p.defenses, DEFENSES)) +
-      total(sommeCouts(p.agents, AGENTS)) +
-      total(sommeCouts(p.missiles, MISSILES));
+      investi(p.vaisseaux, COUTS.vaisseaux) +
+      investi(p.abri, COUTS.vaisseaux) +
+      investi(p.defenses, COUTS.defenses) +
+      investi(p.agents, COUTS.agents) +
+      investi(p.missiles, COUTS.missiles);
   }
   return j.pointsInvestis + unites / 1000;
 }
@@ -36,13 +58,13 @@ export function inactifVisible(m: Monde, j: Joueur): boolean {
  * La cible est-elle protégée contre cet agresseur (protection des débutants) ?
  * Oui si elle a moins de 20 % de ses points, sous un plafond qui suit la
  * vitesse de l'économie, qu'elle n'est pas signalée inactive et qu'elle ne
- * détient aucune relique.
+ * détient aucune relique. `pointsDe` : pour qui a déjà lu les points de la cible (voir bots/contexte.ts).
  */
-export function protegeDe(m: Monde, agresseur: Joueur, cible: Joueur): boolean {
+export function protegeDe(m: Monde, agresseur: Joueur, cible: Joueur, pointsDe: (m: Monde, j: Joueur) => number = pointsApprox): boolean {
   if (agresseur === cible || inactifVisible(m, cible) || reliquesDe(m, cible).length > 0) return false;
   const { ratio, plafond } = REGLES.protectionDebutants;
-  const points = pointsApprox(m, cible);
-  return points < plafond * m.config.vitesseEco && points < ratio * pointsApprox(m, agresseur);
+  const points = pointsDe(m, cible);
+  return points < plafond * m.config.vitesseEco && points < ratio * pointsDe(m, agresseur);
 }
 
 /** Vaisseaux civils : ils ne comptent pas dans les points militaires. */
@@ -51,7 +73,10 @@ export const CIVILS: ReadonlySet<IdVaisseau> = new Set(['sonde', 'navette', 'car
 /** Coût total des unités de combat d'un ensemble de vaisseaux (troupes et unités magiques comprises). */
 function coutMilitaire(v: Vaisseaux): number {
   let s = 0;
-  for (const [id, n] of entrees(v)) if (!CIVILS.has(id)) s += n * total(VAISSEAUX[id].cout);
+  for (const id in v) {
+    const n = v[id as IdVaisseau];
+    if (n !== undefined && n > 0 && !CIVILS.has(id as IdVaisseau)) s += n * COUTS.vaisseaux[id as IdVaisseau];
+  }
   return s;
 }
 
@@ -60,7 +85,7 @@ export function pointsMilitaires(m: Monde, j: Joueur): number {
   let s = 0;
   for (const id of j.planetes) {
     const p = m.planetes[id];
-    s += coutMilitaire(p.vaisseaux) + coutMilitaire(p.abri) + total(sommeCouts(p.defenses, DEFENSES)) + total(sommeCouts(p.missiles, MISSILES));
+    s += coutMilitaire(p.vaisseaux) + coutMilitaire(p.abri) + investi(p.defenses, COUTS.defenses) + investi(p.missiles, COUTS.missiles);
   }
   return s / 1000;
 }

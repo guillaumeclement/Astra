@@ -26,6 +26,7 @@ import {
 } from './economie.ts';
 import { cleCoord, creerPlanete, envoyerMessage, maxPlanetes, planeteEn, planifier } from './monde.ts';
 import { noterPertes } from './bots/cycle.ts';
+import { noterAdverses, noterAssaillants, noterRival } from './bots/memoire.ts';
 import { prendreReliques } from './reliques.ts';
 import type { Agents, Coord, Flotte, Joueur, Missiles, Monde, Piratage, Planete, Rapport, UnitesCombat } from './types.ts';
 
@@ -126,6 +127,8 @@ function rapportEspionnage(m: Monde, espion: Joueur, cible: Planete, nbSondes: n
   }
   if (detail >= seuil.batiments) r.batiments = { ...cible.batiments };
   if (detail >= seuil.recherches) r.recherches = { ...defenseur.recherches };
+  // Un bot retient les unités qu'il voit chez les autres : sa flotte s'y adapte (voir bots/adaptation.ts).
+  if (espion.bot) noterAdverses(espion.bot, r.vaisseaux, r.defenses);
   espion.rapports.set(cible.id, r);
   envoyerMessage(m, espion, { type: 'espionnage', ...lieu, cible: defenseur.nom, rapport: r });
 }
@@ -154,6 +157,8 @@ function attaquer(m: Monde, f: Flotte, cible: Planete): void {
   // Le piratage ne dépend pas de l'issue du combat : il a lieu à chaque attaque.
   const piratage = pirater(m, f, cible);
   const munitions = brulerMunitions(f, cible, jd);
+  // Le rapport de combat montre au défenseur la flotte venue l'attaquer : un bot la retient, ses défenses s'y adaptent.
+  if (jd.bot) noterAssaillants(jd.bot, f.vaisseaux);
   let troupes = 0;
   for (const [id, n] of entrees(f.vaisseaux)) if (VAISSEAUX[id].terrestre && !VAISSEAUX[id].sort && id !== 'maitreMagicien') troupes += n;
   if (troupes > 0) {
@@ -250,6 +255,8 @@ function attaquer(m: Monde, f: Flotte, cible: Planete): void {
   const pirates = piratage?.credits ?? 0;
   if (ja.bot) noterPertes(ja.bot, m.t, pertesA - valeur(butin) - pirates);
   if (jd.bot) noterPertes(jd.bot, m.t, pertesD + valeur(butin) + pirates);
+  // Il retient aussi qui l'a attaqué, d'où, et ce que cela lui a coûté (voir bots/memoire.ts).
+  if (jd.bot) noterRival(jd.bot, m.t, ja.id, f.origine, pertesD + valeur(butin) + pirates);
 
   const rapport = {
     type: 'combat' as const,

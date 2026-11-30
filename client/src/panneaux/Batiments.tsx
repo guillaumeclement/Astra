@@ -3,6 +3,7 @@ import { useState } from 'react';
 import {
   absorptionDome,
   BATIMENTS,
+  capacitePortail,
   consoEnergie,
   DOME,
   consoFusion,
@@ -17,6 +18,7 @@ import {
   MAX_FILE_RECHERCHES,
   niveauxPrevus,
   niveauxRecherchePrevus,
+  PORTAIL,
   PRODUCTION as REGLES_PRODUCTION,
   peutPayer,
   prerequisOk,
@@ -25,6 +27,7 @@ import {
   prodEnergie,
   prodFusion,
   prodProducteur,
+  rechargePortail,
   RECHERCHES,
   REGLES,
   URANIUM,
@@ -39,7 +42,7 @@ import {
   type Res,
 } from '@moteur';
 import { CompteARebours, Cout, delaiAvantPaiement, ICONE_RESSOURCE, NOM_RESSOURCE, Onglets, Panneau, Progression } from '../composants.tsx';
-import { duree, nombre } from '../format.ts';
+import { compact, duree, nombre } from '../format.ts';
 import { ICONE_BATIMENT, ICONE_RECHERCHE, Icone, type NomIcone } from '../icones.tsx';
 import { Vignette } from '../illustrations.tsx';
 import { debitA, stockA, useHorloge, useJeu } from '../jeu.tsx';
@@ -57,6 +60,7 @@ const DESCRIPTION_BATIMENT: Partial<Record<IdBatiment, string>> = {
   siloMissiles: 'Stocke et fabrique les missiles.',
   generateurBouclier: 'Chaque niveau est un générateur de plus, au même prix. Bouclier : 100 × √(générateurs).',
   domeBouclier: `Chaque niveau est un dôme de plus, au même prix. À chaque round, arrête ${DOME.absorptionParDome} × √(dômes) de tirs avant vos unités. Indestructible.`,
+  portail: `Saut instantané vers une autre planète à portail. Coût : ${(PORTAIL.tauxCredits * 100).toLocaleString('fr-FR')} % de la valeur déplacée, en crédits. Aucun départ si une attaque approche.`,
 };
 
 const DESCRIPTION_RECHERCHE: Partial<Record<IdRecherche, string>> = {
@@ -174,7 +178,7 @@ export function Batiments() {
               niveau={planete.batiments[id]}
               niveauPrevu={niveau}
               description={DESCRIPTION_BATIMENT[id]}
-              effets={effetBatiment(id, { ...planete, batiments: prevus }, etat.config.vitesseEco, etat.joueur.recherches)}
+              effets={effetBatiment(id, { ...planete, batiments: prevus }, etat.config.vitesseEco, etat.joueur.recherches, etat.config.vitesseFlotte)}
               cout={cout}
               stock={stock}
               prodParSec={debitA(etat, planete, t)}
@@ -362,7 +366,7 @@ function Carte(p: PropsCarte) {
     p.occupe ??
     (p.enFile ? `Ajouter à la file (niveau ${prevu + 1})`
     : payable ? `Passer au niveau ${prevu + 1}`
-    : p.fileDispo ? (attente === null ? 'Mettre en file (ressource non produite)' : `Mettre en file · ${duree(attente)}`)
+    : p.fileDispo ? (attente === null ? 'Mettre en file · non produit' : `Mettre en file · ${duree(attente)}`)
     : attente === null ? 'Ressource non produite'
     : `Disponible dans ${duree(attente)}`);
   return (
@@ -478,7 +482,7 @@ function FileBatiments({ stock, t }: { stock: Res; t: number }) {
 }
 
 /** Ce que le niveau suivant apporte, une ligne par ressource (production par heure, énergie). */
-function effetBatiment(id: IdBatiment, p: Planete, vitesse: number, recherches: Record<IdRecherche, number>): LigneEffet[] {
+function effetBatiment(id: IdBatiment, p: Planete, vitesse: number, recherches: Record<IdRecherche, number>, vitesseFlotte: number): LigneEffet[] {
   const n = p.batiments[id];
   const techEnergie = recherches.energie;
   const energie = (delta: number): LigneEffet => ({ icone: 'energie', libelle: 'Énergie', valeur: `${delta < 0 ? '−' : '+'}${nombre(Math.abs(delta))}`, negatif: delta < 0 });
@@ -528,6 +532,15 @@ function effetBatiment(id: IdBatiment, p: Planete, vitesse: number, recherches: 
     case 'domeBouclier': {
       const parRound = (k: number): number => absorptionDome({ batiments: { ...p.batiments, domeBouclier: k }, energie: { production: 1, consommation: 0 } }, recherches.bouclier);
       return [{ icone: 'dome', libelle: 'Tirs arrêtés par round', valeur: `+${nombre(parRound(n + 1) - parRound(n))}` }, energie(-DOME.energieParDome)];
+    }
+    case 'portail': {
+      const gain = rechargePortail(n, vitesseFlotte) - rechargePortail(n + 1, vitesseFlotte);
+      return [
+        { icone: 'portail', libelle: 'Valeur par saut', valeur: `+${compact(capacitePortail(n + 1) - capacitePortail(n))}` },
+        ...(n === 0 ? [{ icone: 'horloge' as const, libelle: 'Recharge', valeur: duree(rechargePortail(1, vitesseFlotte)) }]
+        : gain > 0 ? [{ icone: 'horloge' as const, libelle: 'Recharge', valeur: `−${duree(gain)}` }]
+        : []),
+      ];
     }
   }
 }

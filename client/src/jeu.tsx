@@ -20,6 +20,7 @@ export type Vue =
   | 'espionnage'
   | 'flottes'
   | 'envoi'
+  | 'portail'
   | 'simulateur'
   | 'bourse'
   | 'galaxie'

@@ -238,6 +238,8 @@ export type Commande =
   | { action: 'missiles'; planete: number; cible: Coord; missiles: Missiles }
   | { action: 'flotte'; planete: number; cible: Coord; mission: Mission; vaisseaux: Vaisseaux; cargaison: Res; vitesse: number; munitions?: boolean }
   | { action: 'rappel'; flotte: number }
+  /** Saut de portail vers une autre planète du joueur : unités et ressources passent à l'instant, contre des crédits. */
+  | { action: 'portail'; planete: number; destination: number; unites: Vaisseaux; ressources: Partial<Res> }
   | { action: 'corrompre'; planete: number; cible: Coord; nb: number }
   | { action: 'rappelReseau'; reseau: number }
   | { action: 'renommerPlanete'; planete: number; nom: string }

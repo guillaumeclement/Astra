@@ -71,6 +71,7 @@ export type IdBatiment =
   | 'siloMissiles'
   | 'generateurBouclier'
   | 'domeBouclier'
+  | 'portail'
   | 'laboratoire';
 
 export type IdRecherche =
@@ -313,6 +314,13 @@ export const BATIMENTS: Record<IdBatiment, DefNiveau> = {
     coutBase: res(15_000, 12_000, 4000),
     facteur: 1,
     prerequis: { batiments: { chantierSpatial: 4 }, recherches: { energie: 4, bouclier: 4 } },
+  },
+  // Saut instantané entre deux planètes du joueur (voir PORTAIL) : il arrive après les premières colonies.
+  portail: {
+    nom: 'Portail',
+    coutBase: res(60_000, 90_000, 30_000, { credits: 40_000 }),
+    facteur: 2,
+    prerequis: { batiments: { chantierSpatial: 6 }, recherches: { propulsion: 7, energie: 6 } },
   },
   laboratoire: { nom: 'Laboratoire', coutBase: res(220, 420, 180), facteur: 2, prerequis: {} },
 };
@@ -1037,6 +1045,29 @@ export const FRAPPES = {
 export const DOME = {
   absorptionParDome: 2500,
   energieParDome: 80,
+} as const;
+
+// ── Portail ─────────────────────────────────────────────────────────────────
+
+/**
+ * Portail : un saut instantané entre deux planètes du même joueur qui en ont un. Vaisseaux, troupes,
+ * unités magiques et ressources passent sans soute ni carburant. Le saut se paie en crédits : le
+ * trésor est commun, donc toute planète peut sauter, gisement ou pas.
+ * - capacité d'un saut, en valeur (coût des unités et ressources, pondérés par VALEUR) :
+ *   `capaciteBase × croissance^(niveau − 1)`, celle du plus petit des deux portails ;
+ * - coût : `tauxCredits` de la valeur déplacée ;
+ * - après un saut, chacun des deux portails se recharge : `recharge − gainParNiveau × (niveau − 1)`,
+ *   au moins `rechargeMin`, divisé par la vitesse des flottes ;
+ * - aucun départ d'une planète qu'une attaque adverse vise (ses ressources n'échappent pas au
+ *   pillage) ; les arrivées restent permises (renfort).
+ */
+export const PORTAIL = {
+  capaciteBase: 1_000_000,
+  croissance: 2,
+  tauxCredits: 0.015,
+  recharge: 4 * 3600,
+  gainParNiveau: 600,
+  rechargeMin: 2 * 3600,
 } as const;
 
 export const IDS_BATIMENTS = Object.keys(BATIMENTS) as IdBatiment[];

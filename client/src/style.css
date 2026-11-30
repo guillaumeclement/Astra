@@ -1137,6 +1137,10 @@ select:focus {
   font-weight: 600;
 }
 
+.resume-vol dd.negatif {
+  color: var(--rouge);
+}
+
 .probleme {
   color: var(--ambre);
   margin: 10px 0 0;

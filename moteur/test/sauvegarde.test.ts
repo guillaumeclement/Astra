@@ -387,3 +387,39 @@ test('une sauvegarde de version 24 perd les Sceaux de protection : niveaux et re
   assert.equal(migre.planetes[b.planetes[0]].stock.mana, manaBot + 1000);
   avancerJusqua(migre, 3 * JOUR); // la partie continue normalement
 });
+
+test('une sauvegarde de version 28 reçoit la mémoire des bots (vide) et les compteurs de leur jugement, à zéro', () => {
+  const m = creerUnivers({ ...OPTIONS, nbBots: 20 });
+  avancerJusqua(m, 2 * JOUR);
+  const s = JSON.parse(serialiser(m, 0));
+  s.version = 28;
+  for (const k of ['simulations', 'raidsEcartes', 'raidsOses', 'defensesTenues', 'sondesRivaux', 'objectifs', 'objectifsAttaques']) delete s.monde.stats[k];
+  for (const j of s.monde.joueurs) if (j.bot) for (const k of ['adverses', 'assaillants', 'rivaux', 'objectif']) delete j.bot[k];
+  const migre = deserialiser(JSON.stringify(s)).monde;
+  assert.equal(migre.stats.simulations, 0);
+  assert.equal(migre.stats.objectifsAttaques, 0);
+  const bot = migre.joueurs.find((j) => j.bot)!.bot!;
+  assert.deepEqual([bot.adverses, bot.assaillants, bot.rivaux, bot.objectif], [{}, {}, [], null]);
+  // La partie reprend, et la mémoire se remplit.
+  avancerJusqua(migre, 4 * JOUR);
+  assert.ok(Number.isFinite(migre.stats.simulations));
+  assert.ok(migre.joueurs.some((j) => j.bot && Object.keys(j.bot.adverses).length > 0), 'un bot a retenu des unités vues');
+});
+
+test('une sauvegarde de version 29 reçoit le portail au niveau 0, jamais utilisé, et ses compteurs à zéro', () => {
+  const m = creerUnivers({ ...OPTIONS, nbBots: 20 });
+  avancerJusqua(m, 2 * JOUR);
+  const s = JSON.parse(serialiser(m, 0));
+  s.version = 29;
+  for (const k of ['sautsPortail', 'valeurPortail']) delete s.monde.stats[k];
+  for (const p of s.monde.planetes) {
+    delete p.batiments.portail;
+    delete p.portailPret;
+  }
+  for (const j of s.monde.joueurs) for (const r of j.rapports) if (r.batiments) delete r.batiments.portail;
+  const migre = deserialiser(JSON.stringify(s)).monde;
+  assert.deepEqual([migre.stats.sautsPortail, migre.stats.valeurPortail], [0, 0]);
+  assert.ok(migre.planetes.every((p) => p.batiments.portail === 0 && p.portailPret === 0));
+  assert.ok(migre.joueurs.every((j) => [...j.rapports.values()].every((r) => !r.batiments || r.batiments.portail === 0)));
+  avancerJusqua(migre, 3 * JOUR); // la partie continue normalement
+});

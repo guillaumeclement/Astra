@@ -44,10 +44,15 @@ import { avancerJusqua, rattraper } from '../src/simulation.ts';
 import { creerBot } from '../src/bots/creation.ts';
 import { penser } from '../src/bots/ia.ts';
 import { compositionDuBot, PROFILS } from '../src/bots/profils.ts';
+import { IA } from '../src/bots/reglages.ts';
 import { placerOrdre } from '../src/bourse.ts';
 import { creerUnivers } from '../src/univers.ts';
 import { JOUR } from '../src/temps.ts';
 import type { Defenses, Joueur, Monde, Planete, Vaisseaux } from '../src/types.ts';
+
+// Ces tests règlent la compétence d'un bot pour choisir ce qu'il fait : ses trois traits la suivent, sans écart
+// personnel (les traits ont leurs propres tests, dans bots.test.ts).
+IA.comportements.traits = false;
 
 function mondeVide(): Monde {
   return creerUnivers({ nbBots: 0, avecJoueur: true, graine: 3 });

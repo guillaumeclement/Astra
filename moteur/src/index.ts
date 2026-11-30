@@ -8,6 +8,7 @@ export {
   abriter,
   annulerBatiment,
   annulerRecherche,
+  attaqueEnApproche,
   construireBatiment,
   demarrerSuivante,
   construireUnites,
@@ -26,6 +27,7 @@ export {
   porteeMissiles,
   rappelerFlotte,
   rappelerReseau,
+  sauterPortail,
   type Resultat,
 } from './commandes.ts';
 export { dureeInfiltration, espionsPourPlafond, estInstalle, maxReseaux, partsReseaux, periodeEspions, SOLDE_PAR_PERIODE, tauxParEspion } from './espions.ts';

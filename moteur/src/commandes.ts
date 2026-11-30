@@ -31,7 +31,9 @@ import {
   atelierDe,
   capaciteCargo,
   capaciteLibre,
+  capacitePortail,
   coutNiveau,
+  coutSaut,
   crediter,
   debitActuel,
   debitTresor,
@@ -51,9 +53,11 @@ import {
   placesOccupees,
   placesSilo,
   prerequisOk,
+  rechargePortail,
   total,
   tresor,
   uraniumMunitions,
+  valeurSaut,
 } from './economie.ts';
 import { protegeDe } from './classement.ts';
 import { dureeInfiltration, programmerPaie, quitterCible } from './espions.ts';
@@ -593,6 +597,68 @@ export function definirAbriParDefaut(m: Monde, joueurId: number, planeteId: numb
   if (!p) return echec('planète invalide');
   mettreAJour(p, m.t); // les unités déjà sorties arrivent selon l'ancien réglage
   p.abriParDefaut = valeur === true;
+  return OK;
+}
+
+/** Une attaque adverse est en route vers cette planète (les sondes et les missiles ne comptent pas). */
+export function attaqueEnApproche(m: Monde, p: Planete): boolean {
+  const cle = cleCoord(p.coord);
+  for (const f of m.flottes.values()) {
+    if (f.mission === 'attaque' && !f.enRetour && f.proprietaire !== p.proprietaire && cleCoord(f.cible) === cle) return true;
+  }
+  return false;
+}
+
+/**
+ * Saut de portail : des unités et des ressources passent à l'instant d'une planète du joueur à une
+ * autre, toutes deux équipées d'un portail (voir PORTAIL). Ni soute ni carburant ni créneau de
+ * flotte : le saut coûte des crédits, en proportion de la valeur déplacée, limitée par le plus
+ * petit des deux portails. Les deux se rechargent ensuite. Refusé au départ d'une planète qu'une
+ * attaque vise. Les unités partent de l'abri en priorité et arrivent selon le réglage de la
+ * destination (à l'abri ou en position).
+ */
+export function sauterPortail(m: Monde, joueurId: number, origineId: number, destinationId: number, unites: Vaisseaux, ressources: Partial<Res> = {}): Resultat {
+  const p = planeteDe(m, joueurId, origineId);
+  const d = planeteDe(m, joueurId, destinationId);
+  if (!p || !d) return echec('planète invalide');
+  if (p === d) return echec('la destination est la planète de départ');
+  if (p.batiments.portail < 1) return echec("cette planète n'a pas de portail");
+  if (d.batiments.portail < 1) return echec("la destination n'a pas de portail");
+  if (m.t < p.portailPret) return echec('le portail de départ se recharge');
+  if (m.t < d.portailPret) return echec("le portail d'arrivée se recharge");
+  if (attaqueEnApproche(m, p)) return echec('une attaque approche : aucun départ par le portail');
+
+  mettreAJour(p, m.t);
+  mettreAJour(d, m.t);
+  const envoi: Vaisseaux = {};
+  for (const [id, n] of entrees(unites)) {
+    const dispo = (p.abri[id] ?? 0) + (p.vaisseaux[id] ?? 0);
+    if (!Object.hasOwn(VAISSEAUX, id) || !Number.isSafeInteger(n) || dispo < n) return echec('unités indisponibles');
+    envoi[id] = n;
+  }
+  const charge = res();
+  for (const k of RESSOURCES) charge[k] = Math.floor(ressources[k] ?? 0);
+  if (!RESSOURCES.every((k) => Number.isFinite(charge[k]) && charge[k] >= 0)) return echec('ressources invalides');
+  if (charge.credits > 0) return echec('les crédits ne se transportent pas : ils sont communs à toutes vos planètes');
+  const deplace = valeurSaut(envoi, charge);
+  if (deplace <= 0) return echec('rien à envoyer');
+  const capacite = capacitePortail(Math.min(p.batiments.portail, d.batiments.portail));
+  if (deplace > capacite) return echec('la capacité du portail est dépassée');
+  const aPayer = { ...charge, credits: coutSaut(deplace) };
+  if (!peutPayer(disponible(m, p), aPayer)) return echec('ressources insuffisantes');
+
+  for (const [id, n] of entrees(envoi)) {
+    const depuisAbri = Math.min(n, p.abri[id] ?? 0);
+    ajouterUnites(p.abri, { [id]: depuisAbri }, -1);
+    ajouterUnites(p.vaisseaux, { [id]: n - depuisAbri }, -1);
+  }
+  payer(m, p, aPayer);
+  ajouterUnites(d.abriParDefaut ? d.abri : d.vaisseaux, envoi);
+  crediter(d.stock, charge);
+  p.portailPret = m.t + rechargePortail(p.batiments.portail, m.config.vitesseFlotte);
+  d.portailPret = m.t + rechargePortail(d.batiments.portail, m.config.vitesseFlotte);
+  m.stats.sautsPortail++;
+  m.stats.valeurPortail += deplace;
   return OK;
 }
 

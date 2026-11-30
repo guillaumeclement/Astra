@@ -73,6 +73,8 @@ const TRACES = {
   masque: 'M3 8.5c3-1.3 6-1.3 9 .3 3-1.6 6-1.6 9-.3 0 4.5-2 7.5-5 7.5-1.8 0-3-1-4-2.2-1 1.2-2.2 2.2-4 2.2-3 0-5-3-5-7.5zM6.5 11h2.5M15 11h2.5',
   espion: 'M4 10.5h16M6.5 10.5 8 5.5h8l1.5 5M8.5 14.5a2 2 0 1 0 0 .1M15.5 14.5a2 2 0 1 0 0 .1M10.5 14.5h3M12 18.5v2',
   // Silhouette encapuchonnée, un engrenage sur la poitrine.
+  // Arche : deux arcs et un seuil.
+  portail: 'M3 20.5h18M5 20.5V11a7 7 0 0 1 14 0v9.5M9 20.5V11.5a3 3 0 0 1 6 0v9M12 12.5v4.5',
   pretre: 'M12 3c-3.3 0-5.5 2.8-5.5 6.5v11h11v-11C17.5 5.8 15.3 3 12 3zM9.5 8.5a2.5 2.5 0 0 1 5 0M12 13.2m-1.8 0a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0M12 10.6v.8M12 15v.8M9.4 13.2h.8M13.8 13.2h.8',
 } as const;
 
@@ -119,6 +121,7 @@ export const ICONE_BATIMENT: Record<IdBatiment, NomIcone> = {
   siloMissiles: 'missile',
   generateurBouclier: 'bouclierNucleaire',
   domeBouclier: 'dome',
+  portail: 'portail',
   laboratoire: 'recherche',
 };
 

@@ -1,0 +1,13 @@
+[
+  { "ecran": { "largeur": 1440, "hauteur": 900, "mobile": false }, "aller": "http://localhost:8090/", "attente": 9000 },
+  { "js": "[...document.querySelectorAll('.nav-bouton')].find((b) => b.textContent.includes('Bâtiments')).click()", "attente": 400 },
+  { "js": "[...document.querySelectorAll('.onglets button')].find((b) => b.textContent.includes('Support')).click()", "attente": 400 },
+  { "js": "document.querySelector('.panneau-corps').scrollTop = 99999", "attente": 400, "capture": "p1-batiment.png" },
+  { "js": "[...document.querySelectorAll('.nav-bouton')].find((b) => b.textContent.includes('Flottes')).click()", "attente": 400 },
+  { "js": "[...document.querySelectorAll('.panneau-actions .bouton')].find((b) => b.textContent.includes('Portail')).click()", "attente": 400, "capture": "p2-portail.png" },
+  { "js": "document.querySelectorAll('.choix-vaisseau .bouton').forEach((b) => b.click())", "attente": 300 },
+  { "js": "document.querySelector('.cargaison .bouton').click()", "attente": 300, "capture": "p3-saut-pret.png" },
+  { "js": "document.querySelector('.bouton-large').click()", "attente": 1500, "capture": "p4-apres-saut.png" },
+  { "js": "document.querySelector('.panneau-corps').scrollTop = 99999", "attente": 300, "capture": "p5-recharge.png" },
+  { "ecran": { "largeur": 390, "hauteur": 844, "mobile": true }, "js": "document.querySelector('.panneau-corps').scrollTop = 0", "attente": 600, "capture": "p6-mobile.png" }
+]

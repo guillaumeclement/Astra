@@ -110,7 +110,22 @@ export function statsVides(): Stats {
     ...statsV21(),
     ...statsV23(),
     ...statsV26(),
+    ...statsV29(),
+    ...statsV30(),
   };
+}
+
+/** Compteurs apparus en version 30 de la sauvegarde (portail), à zéro. */
+export function statsV30(): Pick<Stats, 'sautsPortail' | 'valeurPortail'> {
+  return { sautsPortail: 0, valeurPortail: 0 };
+}
+
+/** Compteurs apparus en version 29 de la sauvegarde (jugement des bots : simulations, défense, rivaux, objectifs), à zéro. */
+export function statsV29(): Pick<
+  Stats,
+  'simulations' | 'raidsEcartes' | 'raidsOses' | 'defensesTenues' | 'sondesRivaux' | 'objectifs' | 'objectifsAttaques'
+> {
+  return { simulations: 0, raidsEcartes: 0, raidsOses: 0, defensesTenues: 0, sondesRivaux: 0, objectifs: 0, objectifsAttaques: 0 };
 }
 
 /** Compteurs apparus en version 26 de la sauvegarde (reliques), à zéro. */
@@ -278,6 +293,7 @@ export function creerPlanete(m: Monde, j: Joueur, coord: Coord, nom: string): Pl
     defenses: {},
     missiles: {},
     bouclierNucleaire: { valeur: 0, t: m.t },
+    portailPret: 0,
     agents: {},
     construction: null,
     fileBatiments: [],

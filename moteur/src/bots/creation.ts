@@ -61,6 +61,10 @@ export function creerBot(m: Monde, noms: Set<string>, arrivee?: number): Joueur 
     fermes: [],
     fileAbsence: [],
     espionnagesSubis: [],
+    adverses: {},
+    assaillants: {},
+    rivaux: [],
+    objectif: null,
   };
   return creerJoueur(m, nomUnique(rng, noms), bot, date);
 }

@@ -21,6 +21,7 @@ import {
   URANIUM,
   PILLABLES,
   POIDS_DUREE,
+  PORTAIL,
   PRODUCTEURS,
   PRODUCTION,
   REGLES,
@@ -497,6 +498,28 @@ export function unitesDisponibles(p: Pick<Planete, 'vaisseaux' | 'abri'>): Vaiss
   const out: Vaisseaux = { ...p.vaisseaux };
   ajouterUnites(out, p.abri);
   return out;
+}
+
+// ── Portail (voir PORTAIL) ──────────────────────────────────────────────────
+
+/** Valeur qu'un portail de ce niveau fait passer en un saut (0 sans portail). */
+export function capacitePortail(niveau: number): number {
+  return niveau <= 0 ? 0 : PORTAIL.capaciteBase * PORTAIL.croissance ** (niveau - 1);
+}
+
+/** Temps de recharge d'un portail de ce niveau après un saut (s). */
+export function rechargePortail(niveau: number, vitesseFlotte: number): number {
+  return Math.max(PORTAIL.rechargeMin, PORTAIL.recharge - PORTAIL.gainParNiveau * (niveau - 1)) / vitesseFlotte;
+}
+
+/** Valeur de ce qui passe le portail : le coût des unités et les ressources, pondérés par VALEUR. */
+export function valeurSaut(unites: Vaisseaux, ressources: Res): number {
+  return valeur(sommeCouts(unites, VAISSEAUX)) + valeur(ressources);
+}
+
+/** Crédits que coûte un saut de cette valeur. */
+export function coutSaut(valeurDeplacee: number): number {
+  return Math.ceil(valeurDeplacee * PORTAIL.tauxCredits);
 }
 
 /** Débit en cours : le régime « stock vide » si le réacteur manque d'uranium. */

@@ -75,6 +75,8 @@ export interface Planete {
   missiles: Missiles;
   /** Bouclier anti-nucléaire à la date `t` (il se recharge avec le temps, voir FRAPPES). */
   bouclierNucleaire: { valeur: number; t: number };
+  /** Date à partir de laquelle le portail peut de nouveau servir, au départ comme à l'arrivée (0 : jamais utilisé). */
+  portailPret: number;
   /** Agents (hackers) : ils restent sur la planète et ne combattent pas. */
   agents: Agents;
   construction: { batiment: IdBatiment; niveau: number; fin: number } | null;
@@ -189,6 +191,11 @@ export interface Rapport {
   combat?: boolean;
   /** Déjà utilisé pour lancer une attaque. */
   exploite?: boolean;
+  /**
+   * Un bot a simulé le combat et y a renoncé : la force de sa flotte de combat à ce moment-là. Il
+   * n'y revient pas avec ce rapport tant que sa flotte n'a pas grossi (voir bots/raids.ts).
+   */
+  ecarte?: number;
 }
 
 /** État propre à un bot : personnalité, emploi du temps, mémoire. */
@@ -229,6 +236,44 @@ export interface EtatBot {
   fileAbsence: { planete: number; batiment: IdBatiment }[];
   /** Espionnages subis récemment (la dernière sonde par planète) : une attaque peut suivre. */
   espionnagesSubis: { planete: number; espion: number; t: number }[];
+  /**
+   * Unités adverses vues dans ses rapports d'espionnage (vaisseaux en position et défenses) : part
+   * en valeur de chaque type, en moyenne glissante. Sa flotte s'y adapte (voir bots/adaptation.ts).
+   */
+  adverses: Partial<Record<IdUnite, number>>;
+  /** Unités des flottes qui l'ont attaqué, de la même façon : ses défenses s'y adaptent. */
+  assaillants: Partial<Record<IdVaisseau, number>>;
+  /** Ceux qui l'ont attaqué et lui ont coûté le plus : il les sonde et les pille plus volontiers (voir bots/memoire.ts). */
+  rivaux: Rival[];
+  /** Cible convoitée, encore trop forte pour sa flotte : il s'arme pour elle (voir bots/raids.ts). */
+  objectif: Objectif | null;
+}
+
+/**
+ * Un joueur qui a attaqué le bot : la planète d'où est partie sa dernière attaque, ce qu'il lui a
+ * coûté (valeur, à la date `t` : elle s'efface avec le temps), la dernière sonde envoyée chez lui, et
+ * la dernière fois qu'il a comparé leurs points militaires (`aPortee` : le rival ne le surclasse pas trop).
+ */
+export interface Rival {
+  joueur: number;
+  planete: number;
+  subi: number;
+  t: number;
+  sonde: number | null;
+  juge: number | null;
+  aPortee: boolean;
+}
+
+/**
+ * Cible qu'un bot garde en tête : la force qu'il lui faudrait (estimation rapide, à la dernière
+ * vue), depuis quand il la vise, et la dernière sonde qu'il y a envoyée pour elle.
+ */
+export interface Objectif {
+  planete: number;
+  proprietaire: number;
+  depuis: number;
+  requis: number;
+  sonde: number;
 }
 
 /**
@@ -442,9 +487,17 @@ export interface ConfigMonde {
    * de l'heure réelle. Absente (simulations), l'univers commence à minuit.
    */
   heureDepart?: number;
+  /**
+   * Essai en cours (simulations) : ce comportement des bots n'est donné qu'à ceux de numéro impair,
+   * pour comparer les deux moitiés dans le même univers (voir `actif` dans bots/reglages.ts).
+   */
+  essai?: string;
 }
 
 export interface Stats {
+  /** Sauts de portail, et valeur déplacée (unités et ressources, pondérées par VALEUR). */
+  sautsPortail: number;
+  valeurPortail: number;
   evenements: number;
   pensees: number;
   batiments: number;
@@ -532,6 +585,19 @@ export interface Stats {
   reliquesVolees: number;
   reliquesPlacees: number;
   sondesReliques: number;
+  /**
+   * Jugement des bots : combats simulés avant un raid ou une défense ; raids auxquels la simulation
+   * a fait renoncer ; raids lancés grâce à elle (la marge du profil les écartait) ; planètes tenues
+   * en position face à une attaque ; sondes vers un rival ; objectifs retenus, et attaques lancées
+   * sur un objectif.
+   */
+  simulations: number;
+  raidsEcartes: number;
+  raidsOses: number;
+  defensesTenues: number;
+  sondesRivaux: number;
+  objectifs: number;
+  objectifsAttaques: number;
 }
 
 export interface Monde {

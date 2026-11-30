@@ -192,10 +192,13 @@ export const PROFILS: Record<IdProfil, Profil> = {
     partDefense: 0.12,
     flotte: { navette: 2, cargo: 2 },
     defense: { tourelle: 2, laser: 2, canonLourd: 1 },
-    garnison: { infanterie: 2, specialiste: 1, maitreMagicien: 1, exorciste: 1, kamikaze: 0.5 },
+    // Défense magique (30 novembre 2026), celle des mineurs : avec des attaquants qui simulent leurs combats, ses
+    // planètes moyennement défendues étaient les plus percées (pertes en défense ×3). Ses lanceurs de sorts quittent
+    // sa garnison pour la défense magique : ils restent en position quand le reste se met à l'abri.
+    garnison: { infanterie: 2, specialiste: 1, maitreMagicien: 1 },
     partGarnison: 0.06,
-    magie: {},
-    partMagie: 0,
+    magie: { kamikaze: 2, envouteur: 1, technoPretre: 1, exorciste: 1 },
+    partMagie: 0.07,
     partHackers: 0.08,
     agressivite: 0.1,
     rayon: 15,
@@ -208,6 +211,17 @@ export const PROFILS: Record<IdProfil, Profil> = {
     colonisation: 0.9,
     corruption: { des: 8, partSolde: 0.6, parReveil: 3, sondage: 0.7, sondesEnPlus: 4, sondesGardees: 30, commerce: 0.5, poidsComptoir: 1.5 },
   },
+};
+
+/**
+ * Le corrupteur d'avant sa défense magique : c'est le profil des corrupteurs chez qui le comportement
+ * `magieCorrupteur` n'est pas en service (essai dans un même univers, voir bots/reglages.ts).
+ */
+export const CORRUPTEUR_SANS_MAGIE: Profil = {
+  ...PROFILS.corrupteur,
+  garnison: { infanterie: 2, specialiste: 1, maitreMagicien: 1, exorciste: 1, kamikaze: 0.5 },
+  magie: {},
+  partMagie: 0,
 };
 
 export const IDS_PROFILS = Object.keys(PROFILS) as IdProfil[];
@@ -265,7 +279,7 @@ export function lanceurDeSorts(id: IdVaisseau): boolean {
  * Unités que chaque composition peut adopter. Sondes et colonisateurs sont achetés à part. Un profil qui a
  * une défense magique y garde ses lanceurs de sorts : sa garnison n'en adopte pas.
  */
-const FAMILLES = {
+export const FAMILLES = {
   flotte: IDS_VAISSEAUX.filter((id) => !VAISSEAUX[id].terrestre && id !== 'sonde' && id !== 'colonisateur'),
   defense: IDS_DEFENSES,
   garnison: IDS_VAISSEAUX.filter((id) => VAISSEAUX[id].terrestre),
@@ -290,6 +304,34 @@ export function compositionDuBot(profil: Profil, graine: number, joueur: number)
     // Tirée en dernier : les autres familles des profils sans magie restent celles d'avant.
     magie: avecMagie ? varier(profil.magie, FAMILLES.magie, rng) : {},
   };
+}
+
+// ── Traits personnels ───────────────────────────────────────────────────────
+
+/**
+ * La compétence d'un bot se décline en trois traits, chacun de 0 à 1 :
+ * - économie : justesse de ses choix de bâtiments, patience, longueur de ses files ;
+ * - militaire : soin de ses raids (sondes, flotte dosée, combats simulés, flotte rassemblée) ;
+ * - vigilance : mise à l'abri, réaction aux attaques et aux espionnages, riposte.
+ * Un bot peut ainsi soigner ses mines et négliger sa flotte, ou l'inverse. Sa compétence reste sa
+ * moyenne, et règle toujours sa durée de jeu et son assiduité (cycle.ts, emploiDuTemps.ts).
+ */
+export interface Traits {
+  economie: number;
+  militaire: number;
+  vigilance: number;
+}
+
+/**
+ * Traits d'un bot : sa compétence, plus ou moins `ecart` pour chacun (bornés de 0,05 à 1). Comme sa
+ * composition, le tirage ne dépend que de la graine de l'univers et du numéro du joueur : rien n'est
+ * sauvegardé. Avec un écart nul, les trois traits valent sa compétence.
+ */
+export function traitsDuBot(competence: number, ecart: number, graine: number, joueur: number): Traits {
+  if (ecart <= 0) return { economie: competence, militaire: competence, vigilance: competence };
+  const rng = new Rng(Math.imul(graine | 0, 0x1f83d9ab) ^ Math.imul(joueur + 1, 0x5be0cd19) ^ 0x7a17);
+  const trait = (): number => Math.min(1, Math.max(0.05, competence + rng.entre(-ecart, ecart)));
+  return { economie: trait(), militaire: trait(), vigilance: trait() };
 }
 
 function varier<K extends string>(base: Partial<Record<K, number>>, famille: readonly K[], rng: Rng): Partial<Record<K, number>> {

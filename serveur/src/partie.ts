@@ -32,6 +32,7 @@ import {
   rappelerFlotte,
   rappelerReseau,
   rattraper,
+  sauterPortail,
   reprendrePartie,
   serialiser,
   type ConfigMonde,
@@ -297,6 +298,9 @@ export class Partie {
         return envoyerFlotte(m, j, c.planete, c.cible, c.mission, c.vaisseaux, c.cargaison, c.vitesse, c.munitions === true);
       case 'rappel':
         return entier(c.flotte) ? rappelerFlotte(m, j, c.flotte) : invalide();
+      case 'portail':
+        if (!entier(c.planete) || !entier(c.destination) || !objet(c.unites) || !objet(c.ressources)) return invalide();
+        return sauterPortail(m, j, c.planete, c.destination, c.unites, c.ressources);
       case 'corrompre':
         return entier(c.planete) && objet(c.cible) && entier(c.nb) ? corrompre(m, j, c.planete, c.cible, c.nb) : invalide();
       case 'rappelReseau':

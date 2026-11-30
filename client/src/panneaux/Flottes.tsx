@@ -32,7 +32,7 @@ import { Icone } from '../icones.tsx';
 import { stockA, useHorloge, useJeu } from '../jeu.tsx';
 
 export function Flottes() {
-  const { etat, commande, ouvrirEnvoi, ouvrirSimulateur } = useJeu();
+  const { etat, commande, ouvrirEnvoi, ouvrirSimulateur, allerA } = useJeu();
   const t = useHorloge();
   const notifActive = 'Notification' in window && Notification.permission === 'granted';
 
@@ -45,6 +45,11 @@ export function Flottes() {
           <button className="bouton" onClick={() => ouvrirSimulateur({})}>
             <Icone nom="cible" taille={16} /> Simulateur
           </button>
+          {etat.planetes.some((p) => p.batiments.portail > 0) && (
+            <button className="bouton" onClick={() => allerA('portail')}>
+              <Icone nom="portail" taille={16} /> Portail
+            </button>
+          )}
           <button className="bouton bouton-principal" onClick={() => ouvrirEnvoi({})}>
             <Icone nom="flottes" taille={16} /> Envoyer une flotte
           </button>

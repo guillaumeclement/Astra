@@ -14,6 +14,7 @@ import { classement, pointsApprox } from './classement.ts';
 import { ECHANGEABLES, VAISSEAUX } from './contenu.ts';
 import { sommeCouts, total } from './economie.ts';
 import { IDS_PROFILS, PROFILS, type IdProfil } from './bots/profils.ts';
+import { IA, type Comportement } from './bots/reglages.ts';
 import { deserialiser, serialiser } from './sauvegarde.ts';
 import { avancerJusqua, dateDeJeu, rattraper } from './simulation.ts';
 import { creerUnivers } from './univers.ts';
@@ -34,8 +35,19 @@ const { values: o } = parseArgs({
     charger: { type: 'string' },
     rattraper: { type: 'boolean', default: false },
     sauver: { type: 'string' },
+    // Essai : ce comportement des bots n'est donné qu'à ceux de numéro impair (voir bots/reglages.ts et outils/essai.ts).
+    essai: { type: 'string' },
+    // Comportements des bots à couper, séparés par des virgules (« tout » : tous), ou à mettre en service.
+    sans: { type: 'string' },
+    avec: { type: 'string' },
   },
 });
+
+const COMPORTEMENTS = Object.keys(IA.comportements) as Comportement[];
+const inconnus = [o.essai, ...(o.sans?.split(',') ?? []), ...(o.avec?.split(',') ?? [])].filter((c) => c !== undefined && c !== 'tout' && !COMPORTEMENTS.includes(c as Comportement));
+if (inconnus.length > 0) throw new Error(`Comportement inconnu : ${inconnus.join(', ')} (${COMPORTEMENTS.join(', ')})`);
+for (const c of COMPORTEMENTS) if (o.sans === 'tout' || o.sans?.split(',').includes(c)) IA.comportements[c] = false;
+for (const c of COMPORTEMENTS) if (o.avec?.split(',').includes(c)) IA.comportements[c] = true;
 
 const jours = Number(o.jours ?? (o.charger ? 0 : 30));
 const pas = Math.max(1, Number(o.pas));
@@ -76,6 +88,7 @@ if (o.charger) {
     galaxies: Number(o.galaxies),
     systemes: Number(o.systemes),
     avecJoueur: o.joueur,
+    ...(o.essai ? { essai: o.essai } : {}),
   });
   console.log(`Univers créé en ${(performance.now() - debutCreation).toFixed(0)} ms`);
 }
@@ -204,7 +217,12 @@ console.log(
     `${nombre(s.fermesSondees)} fermes sondées · ${nombre(s.raidsSansCarburant)} remis faute d'hydrogène · ` +
     `${nombre(s.fileAvantAbsence)} bâtiments en file avant une absence (${nombre(s.fileDemarree)} démarrés) · ` +
     `${nombre(s.fileRemplie)} mis en file d'avance · ` +
-    `${nombre(s.alertesEspionnage)} flottes à l'abri après un espionnage`,
+    `${nombre(s.alertesEspionnage)} flottes à l'abri après un espionnage\n` +
+    `           jugement des bots : ${nombre(s.simulations)} combats simulés · ${nombre(s.raidsEcartes)} raids écartés · ` +
+    `${nombre(s.raidsOses)} raids osés · ${nombre(s.defensesTenues)} planètes tenues · ${nombre(s.sondesRivaux)} sondes vers un rival · ` +
+    `${nombre(s.objectifs)} objectifs (${nombre(s.objectifsAttaques)} attaqués)\n` +
+    `           portail : ${nombre(m.planetes.filter((p) => !p.detruite && p.batiments.portail > 0).length)} planètes équipées · ` +
+    `${nombre(s.sautsPortail)} sauts · valeur déplacée ${nombre(s.valeurPortail)}`,
 );
 if (jours > 0) {
   console.log(
