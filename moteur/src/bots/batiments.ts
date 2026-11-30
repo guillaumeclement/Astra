@@ -203,7 +203,7 @@ function classerBatiments(ctx: Ctx, p: Planete, b: Record<IdBatiment, number>, b
     // Une ressource dont il a assez (nourriture) : pas même en dernier recours, sinon il remplit sa file de fermes.
     if (gain <= 0) continue;
     const roi = gain / valeur(coutNiveau(BATIMENTS[id], n + 1));
-    options.push([id, id === 'extracteurH' ? roi * profil.poidsHydrogene : id === 'comptoir' ? roi * (profil.corruption?.poidsComptoir ?? 1) : roi]);
+    options.push([id, id === 'extracteurH' ? roi * profil.poidsHydrogene : id === 'comptoir' ? roi * (profil.corruption?.poidsComptoir ?? profil.negoce?.poidsComptoir ?? 1) : roi]);
     reference = Math.max(reference, roi);
     besoinEnergie = Math.max(besoinEnergie, consoEnergie(id, n + 1) - consoEnergie(id, n));
   }
@@ -279,9 +279,13 @@ function classerBatiments(ctx: Ctx, p: Planete, b: Record<IdBatiment, number>, b
   if (attente(p.chantier) > IA.attenteAtelierMax / 2) soutien('chantierSpatial', b.chantierSpatial + 1, 1.6);
   if (attente(p.caserne) > IA.attenteAtelierMax / 2) soutien('caserne', b.caserne + 1, 1.4);
   // La tour forme d'autant plus vite qu'elle est haute : les profils qui ont une défense magique la montent davantage.
-  const tourMax = profil.partMagie > 0 ? 10 : 5;
-  const tourPas = profil.partMagie > 0 ? 3 : 5;
-  if (ateliers.has('tourArcanes')) soutien('tourArcanes', mines >= 12 ? Math.min(tourMax, 1 + Math.floor((mines - 12) / tourPas)) : 0, 1.1);
+  const arc = profil.arcanes;
+  const tourMax = arc?.tourMax ?? (profil.partMagie > 0 ? 10 : 5);
+  const tourPas = arc?.tourPas ?? (profil.partMagie > 0 ? 3 : 5);
+  const tourDes = arc?.tourDes ?? 12;
+  if (ateliers.has('tourArcanes')) soutien('tourArcanes', mines >= tourDes ? Math.min(tourMax, 1 + Math.floor((mines - tourDes) / tourPas)) : 0, arc ? 1.4 : 1.1);
+  // L'arcaniste : la caserne que demandent la tour (2) et l'Entraînement mystique (3), même sans troupes.
+  if (arc) soutien('caserne', mines >= tourDes - 2 ? 3 : 0, 1.4);
   // Tout le monde a des crédits à protéger.
   soutien('centreEspionnage', mines >= 8 ? Math.min(5, 1 + Math.floor((mines - 8) / 5)) : 0, 1.1);
   // Le corrupteur forme ses espions au centre d'espionnage : il le monte avec ses mines.

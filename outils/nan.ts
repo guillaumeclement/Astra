@@ -4,7 +4,7 @@ import { avancerJusqua } from '../moteur/src/simulation.ts';
 import { RESSOURCES } from '../moteur/src/contenu.ts';
 import { HEURE } from '../moteur/src/temps.ts';
 
-const m = creerUnivers({ nbBots: 400, graine: 1, vitesseEco: 8, vitesseFlotte: 8, galaxies: 2, systemes: 250, avecJoueur: false });
+const m = creerUnivers({ nbBots: 400, graine: 1, vitesseEco: 1, vitesseFlotte: 1, galaxies: 2, systemes: 250, avecJoueur: false });
 const verifier = (): string | null => {
   for (const [k, v] of Object.entries(m.stats)) if (!Number.isFinite(v)) return `stats.${k} = ${v}`;
   for (const p of m.planetes) {

@@ -1,3 +1,4 @@
+import { RYTHME_1 } from './rythme.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BATIMENTS, DEFENSES, DOME, IDS_RECHERCHES, MAGIE, MISSILES, RECHERCHES, REGLES, VAISSEAUX, VALEUR, res, type IdVaisseau } from '../src/contenu.ts';
@@ -38,7 +39,7 @@ import {
   valeur,
   zeroRecherches,
 } from '../src/economie.ts';
-import { HEURE } from '../src/temps.ts';
+import { HEURE, rythmeEco } from '../src/temps.ts';
 import { cleCoord, creerJoueur, creerPlanete, emplacementLibre, installerPlanetePrincipale, planeteEn } from '../src/monde.ts';
 import { avancerJusqua, rattraper } from '../src/simulation.ts';
 import { creerBot } from '../src/bots/creation.ts';
@@ -55,7 +56,7 @@ import type { Defenses, Joueur, Monde, Planete, Vaisseaux } from '../src/types.t
 IA.comportements.traits = false;
 
 function mondeVide(): Monde {
-  return creerUnivers({ nbBots: 0, avecJoueur: true, graine: 3 });
+  return creerUnivers({ ...RYTHME_1, nbBots: 0, avecJoueur: true, graine: 3 });
 }
 
 /** Un joueur cible déjà établi : hors de la protection des débutants. */
@@ -760,7 +761,7 @@ test('une planète qui épargne pour sa centrale ne cède pas ce qu’il lui fau
 });
 
 test('l’énergie d’abord : aucune planète de bot ne tombe en déficit par ses propres constructions, même chez les bots peu compétents', () => {
-  const m = creerUnivers({ nbBots: 50, graine: 5, avecJoueur: false, etalementArriveesJours: 1, vitesseEco: 8, vitesseFlotte: 8 });
+  const m = creerUnivers({ nbBots: 50, graine: 5, avecJoueur: false, etalementArriveesJours: 1, vitesseEco: 1, vitesseFlotte: 2 });
   // Un bot sur deux est peu compétent : il prend ce qu'il peut payer au lieu d'épargner.
   m.joueurs.forEach((j, i) => {
     if (j.bot && i % 2 === 0) j.bot.competence = 0.15;
@@ -1195,7 +1196,7 @@ test('le bouclier anti-nucléaire vaut 100 × √(générateurs) et se recharge 
   recalculer(m, p);
   assert.equal(bouclierNucleaireMax(p), 200);
   p.bouclierNucleaire = { valeur: 0, t: 0 };
-  const v = m.config.vitesseEco;
+  const v = rythmeEco(m.config);
   assert.ok(Math.abs(bouclierNucleaireA(p, (5 * HEURE) / v, v) - 100) < 1e-9);
   assert.equal(bouclierNucleaireA(p, (50 * HEURE) / v, v), 200, 'plafonné au maximum');
   p.batiments.centraleSolaire = 0; // plus assez d'énergie : le bouclier s'effondre avec elle
@@ -1215,7 +1216,7 @@ function empreinte(m: Monde): string {
 
 test('même graine → même univers ; autre graine → autre univers', () => {
   const simuler = (graine: number): string => {
-    const m = creerUnivers({ nbBots: 150, graine, avecJoueur: false, etalementArriveesJours: 1, vitesseEco: 4, vitesseFlotte: 4 });
+    const m = creerUnivers({ nbBots: 150, graine, avecJoueur: false, etalementArriveesJours: 1, vitesseEco: 0.5, vitesseFlotte: 1 });
     avancerJusqua(m, 4 * JOUR);
     assert.ok(m.stats.batiments > 1000, 'les bots doivent construire');
     return empreinte(m);
@@ -1225,7 +1226,7 @@ test('même graine → même univers ; autre graine → autre univers', () => {
 });
 
 test("le rattrapage par tranches donne exactement le même monde qu'une avance d'un bloc", async () => {
-  const options = { nbBots: 100, graine: 9, avecJoueur: true, etalementArriveesJours: 1, vitesseEco: 4, vitesseFlotte: 4 };
+  const options = { nbBots: 100, graine: 9, avecJoueur: true, etalementArriveesJours: 1, vitesseEco: 0.5, vitesseFlotte: 1 };
   const direct = creerUnivers(options);
   avancerJusqua(direct, 3 * JOUR);
 

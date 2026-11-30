@@ -5,7 +5,7 @@ import { AGENTS } from '../moteur/src/contenu.ts';
 import { HEURE, JOUR } from '../moteur/src/temps.ts';
 
 const k = (n: number): string => (n >= 1e9 ? `${(n / 1e9).toFixed(2)} G` : `${(n / 1e6).toFixed(0)} M`);
-const m = creerUnivers({ nbBots: 1000, graine: 1, avecJoueur: true, vitesseEco: 8, vitesseFlotte: 8 });
+const m = creerUnivers({ nbBots: 1000, graine: 1, avecJoueur: true, vitesseEco: 1, vitesseFlotte: 1 });
 let produits = 0;
 for (let h = 1; h <= 30 * 24; h++) {
   avancerJusqua(m, h * HEURE);

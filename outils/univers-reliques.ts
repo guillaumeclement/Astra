@@ -7,7 +7,7 @@ import { creerUnivers } from '../moteur/src/univers.ts';
 import { avancerJusqua } from '../moteur/src/simulation.ts';
 import { serialiser } from '../moteur/src/sauvegarde.ts';
 
-const m = creerUnivers({ nbBots: 200, galaxies: 1, graine: 5, avecJoueur: true, vitesseEco: 4, vitesseFlotte: 4 });
+const m = creerUnivers({ nbBots: 200, galaxies: 1, graine: 5, avecJoueur: true, vitesseEco: 0.5, vitesseFlotte: 1 });
 avancerJusqua(m, RELIQUES.apparition);
 const moi = m.joueurs.find((j) => !j.estBot)!;
 const mere = m.planetes[moi.planetes[0]];

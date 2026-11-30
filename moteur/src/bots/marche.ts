@@ -1,6 +1,6 @@
 /** Bourse des bots : ventes des surplus, achats de ce qui manque, bonnes affaires, et intérêt de chaque ressource. */
 import { ECHANGEABLES, VALEUR, type IdEchangeable, type IdRessource, type Res } from '../contenu.ts';
-import { purgerBourse } from '../bourse.ts';
+import { annulerOrdre, purgerBourse } from '../bourse.ts';
 import { debitActuel, tresor } from '../economie.ts';
 import { JOUR } from '../temps.ts';
 import { IA } from './reglages.ts';
@@ -46,7 +46,7 @@ export function commercer(ctx: Ctx): void {
     // Mana et uranium : il garde en plus de quoi couvrir ses besoins (recherches, unités).
     const cherte = Math.max(1, ref[r] / VALEUR[r]);
     let reserve = Math.max(30_000 / cherte, (24 * 3600 * p.prodParSec[r]) / cherte ** 2);
-    if (rare) reserve = Math.max(reserve, stockUtileRare(ctx) + 3 * besoinTotal(ctx, r as Rare));
+    if (rare) reserve = Math.max(reserve, stockUtileRare(ctx, r as Rare) + 3 * besoinTotal(ctx, r as Rare));
     // Sous sa valeur de base, la réserve grossit (×2 à 0,7 ×, ×11 au prix plancher) : le bot garde son
     // stock plutôt que de le brader. Sans ce frein, le moindre surplus faisait glisser le prix au plancher.
     reserve /= Math.min(1, ref[r] / VALEUR[r]) ** 2;
@@ -63,9 +63,67 @@ export function commercer(ctx: Ctx): void {
   if (choix) ordonner(ctx, choix.p, 'vente', choix.r, choix.quantite, arrondi(choix.prix));
 }
 
+/** Ressources que le marchand négocie (la nourriture ne trouve pas preneur). */
+const NEGOCE = ['metal', 'cristal', 'hydrogene', 'mana', 'uranium'] as const;
+
+/**
+ * Le marchand tient le marché : sur sa planète au plus grand comptoir, une offre d'achat et une offre de
+ * vente par ressource, à `marge` du prix de référence de part et d'autre. Il gagne l'écart, commission
+ * déduite, et le carnet a toujours quelqu'un en face.
+ * - Achats : une part de son trésor libre, répartie entre les ressources. Rien au-dessus de `plafondAchat`
+ *   fois la valeur de base (il ne suit pas une flambée), ni d'une ressource dont il a déjà pour plus que
+ *   son trésor.
+ * - Ventes : la moitié de ce que la planète a en plus de ce qu'elle garde pour son bâtiment (et, pour le
+ *   mana et l'uranium, pour ses besoins). Rien en dessous de `plancherVente` fois la valeur de base. Une
+ *   ressource chère (au-dessus de `plafondAchat`) part au prix de référence, sans marge : il freine la hausse.
+ * - Une offre ancienne que le prix a laissée loin derrière est retirée ; il en posera une autre.
+ * Les autres planètes reçoivent ce qu'il leur faut par le regroupement (voir `regrouper`).
+ */
+export function negocier(ctx: Ctx): void {
+  const { m, j, bot } = ctx;
+  const neg = ctx.profil.negoce;
+  if (!neg) return;
+  const comptoirs = ctx.planetes.filter((p) => p.batiments.comptoir > 0);
+  if (comptoirs.length === 0) return;
+  purgerBourse(m);
+  ctx.ordres = null;
+  const ref = m.bourse.reference;
+  for (const o of [...mesOrdres(ctx)]) {
+    if (m.t - o.t < neg.perime) continue;
+    const ecart = o.sens === 'achat' ? 1 - o.prix / ref[o.ressource] : o.prix / ref[o.ressource] - 1;
+    if (ecart > 2 * neg.marge) annulerOrdre(m, j.id, o.id);
+  }
+  ctx.ordres = null;
+  const place = meilleurePlanete(comptoirs, (q) => q.batiments.comptoir);
+  const arrondi = (x: number): number => Math.round(x * 100) / 100;
+  const ouverte = (r: IdEchangeable, sens: 'achat' | 'vente'): boolean => mesOrdres(ctx).some((o) => o.ressource === r && o.sens === sens);
+  // Trésor libre : ce que ses bâtiments ne gardent pas, moins six heures de recettes par comptoir.
+  let reserve = ctx.creditsGardes;
+  for (const p of comptoirs) reserve += Math.max(20_000, 6 * 3600 * Math.max(0, debitActuel(p).credits));
+  const parRessource = (neg.partAchats * Math.max(0, tresor(m, j) - reserve)) / NEGOCE.length;
+  for (const r of NEGOCE) {
+    if (!ouverte(r, 'achat') && parRessource >= neg.offreMin && place.stock[r] * ref[r] <= tresor(m, j)) {
+      const prix = arrondi(ref[r] * (1 - neg.marge) * bot.rng.entre(0.99, 1.01));
+      const quantite = Math.floor(parRessource / prix);
+      if (prix <= VALEUR[r] * neg.plafondAchat && quantite > 0) ordonner(ctx, place, 'achat', r, quantite, prix);
+    }
+    if (!ouverte(r, 'vente')) {
+      const rare = r === 'mana' || r === 'uranium';
+      const garde = (ctx.reserves.get(place)?.[r] ?? 0) + (rare ? stockUtileRare(ctx, r) + 3 * besoinTotal(ctx, r) : 0);
+      const quantite = Math.floor((place.stock[r] - garde) / 2);
+      // Chère (au-dessus de `plafondAchat` fois sa valeur de base) : il la vend au prix de référence, sans marge.
+      const marge = ref[r] > VALEUR[r] * neg.plafondAchat ? 0 : neg.marge;
+      const prix = arrondi(Math.max(VALEUR[r] * neg.plancherVente, ref[r] * (1 + marge) * bot.rng.entre(0.99, 1.01)));
+      if (quantite * prix >= neg.offreMin) ordonner(ctx, place, 'vente', r, quantite, prix);
+    }
+  }
+}
+
 /** Stock de mana ou d'uranium au-delà duquel une réserve ne sert plus au bot (voir `utilite`). */
-function stockUtileRare(ctx: Ctx): number {
-  return 20_000 * (1 + ctx.progression / 5);
+function stockUtileRare(ctx: Ctx, r: Rare): number {
+  // L'arcaniste vit du mana : il en garde davantage (voir `Arcanes.reserveMana`).
+  const reserve = r === 'mana' ? (ctx.profil.arcanes?.reserveMana ?? 1) : 1;
+  return 20_000 * (1 + ctx.progression / 5) * reserve;
 }
 
 /** Ressources de base que les bots achètent avec leurs crédits. */
@@ -196,7 +254,7 @@ function stockConfortable(ctx: Ctx, r: (typeof SOLDES)[number], p: Planete): num
       return Math.max(30_000 * (1 + ctx.progression / 5), 2 * JOUR * p.prodParSec.hydrogene);
     case 'mana':
     case 'uranium':
-      return stockUtileRare(ctx) + 3 * besoinTotal(ctx, r);
+      return stockUtileRare(ctx, r) + 3 * besoinTotal(ctx, r);
     default:
       return Infinity;
   }
@@ -234,7 +292,7 @@ export function utilite(ctx: Ctx, r: IdRessource, p: Planete): number {
       return saturation(Math.max(30_000 * (1 + ctx.progression / 5), 2 * JOUR * p.prodParSec.hydrogene));
     case 'mana':
     case 'uranium':
-      return (ctx.rares.has(r) ? 1 : 0.7) * saturation(stockUtileRare(ctx));
+      return (r === 'mana' && ctx.profil.arcanes ? ctx.profil.arcanes.poidsMana : ctx.rares.has(r) ? 1 : 0.7) * saturation(stockUtileRare(ctx, r));
     default:
       return 1;
   }

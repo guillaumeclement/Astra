@@ -91,4 +91,6 @@ export const NOMS_MISSIONS: Record<Mission, string> = {
   colonisation: 'Colonisation',
   recyclage: 'Recyclage',
   frappe: 'Frappe de missiles',
+  interception: 'Interception',
+  invasion: 'Invasion',
 };

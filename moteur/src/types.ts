@@ -36,9 +36,20 @@ export interface LotChantier {
   progres?: number;
 }
 
+/** Colonie tenue par les troupes d'un autre joueur : à `fin`, elle lui revient (voir occupation.ts). */
+export interface Occupation {
+  occupant: number;
+  debut: number;
+  fin: number;
+}
+
 export interface Planete {
   id: number;
   proprietaire: number;
+  /** Occupation en cours : son propriétaire n'y donne plus d'ordres. */
+  occupation: Occupation | null;
+  /** Unités de l'occupant sur place : elles seules la défendent tant que dure l'occupation. */
+  garnison: Vaisseaux;
   nom: string;
   coord: Coord;
   temperature: number;
@@ -143,8 +154,12 @@ export interface Gisements {
   uranium: number;
 }
 
-/** `frappe` : une salve de missiles (pas de vaisseaux, pas de retour, pas de créneau de flotte). */
-export type Mission = 'transport' | 'stationnement' | 'espionnage' | 'attaque' | 'colonisation' | 'recyclage' | 'frappe';
+/**
+ * `frappe` : une salve de missiles (pas de vaisseaux, pas de retour, pas de créneau de flotte).
+ * `interception` : rejoint une flotte adverse à son point d'arrivée, juste avant qu'elle se pose (voir interception.ts).
+ * `invasion` : une attaque dont les troupes au sol, victorieuses, débarquent et occupent la colonie (voir occupation.ts).
+ */
+export type Mission = 'transport' | 'stationnement' | 'espionnage' | 'attaque' | 'colonisation' | 'recyclage' | 'frappe' | 'interception' | 'invasion';
 
 export interface Flotte {
   id: number;
@@ -159,6 +174,10 @@ export interface Flotte {
   munitions?: number;
   /** Missiles d'une frappe. */
   missiles?: Missiles;
+  /** Interception : la flotte adverse visée. */
+  proie?: number;
+  /** Joueur que cette flotte a combattu (attaque, interception) : il la suit jusqu'à ce qu'elle se pose. */
+  repereePar?: number;
   depart: number;
   arrivee: number;
   retour: number;
@@ -295,6 +314,10 @@ export interface Joueur {
   estBot: boolean;
   arrivee: number;
   planetes: number[];
+  /** Colonies d'autres joueurs que ses troupes occupent : chacune réserve une place de planète (Astrophysique). */
+  occupations: number[];
+  /** Après une colonie perdue, aucune autre ne peut être envahie avant cette date. */
+  immuniteCapture: number;
   /**
    * Trésor : les crédits sont communs à toutes ses planètes. Chacune produit
    * les siens dans son stock, versés ici à chaque lecture (voir `tresor`).
@@ -385,6 +408,11 @@ export interface MessageCombat {
   dome?: number;
   /** Reliques passées à l'attaquant (il a gagné sur une planète qui en portait). */
   reliques?: IdRessource[];
+  /** Combat entre deux flottes, au point d'arrivée de la flotte interceptée (`planete` : son nom, ou vide). */
+  interception?: true;
+  /** Combat contre la garnison d'une planète occupée (le défenseur est l'occupant) ; `sortie` : mené par les unités sur place. */
+  garnison?: true;
+  sortie?: true;
 }
 
 /** Duel de hackers d'une attaque : crédits virés de la cible vers la planète de départ. */
@@ -467,6 +495,7 @@ export type Evenement =
   | { t: number; type: 'rafle'; planete: number }
   | { t: number; type: 'paie'; joueur: number }
   | { t: number; type: 'suppressionJoueur'; joueur: number }
+  | { t: number; type: 'finOccupation'; planete: number }
   /** Sans `reliques` : toutes celles qui ne sont pas encore apparues ; sinon celles-là (nouvel essai de placement). */
   | { t: number; type: 'apparitionReliques'; reliques?: IdRessource[] };
 
@@ -475,8 +504,9 @@ export interface ConfigMonde {
   galaxies: number;
   systemes: number;
   positions: number;
-  /** Multiplicateurs de vitesse de l'économie (production, constructions) et des flottes. */
+  /** Vitesse de l'économie : production, durées de construction, de recherche et de formation (×1 : `RYTHME.eco`). */
   vitesseEco: number;
+  /** Vitesse des flottes, réglée à part : durées de vol (×1 : `RYTHME.flotte`). */
   vitesseFlotte: number;
   nbBots: number;
   /** Les bots arrivent progressivement pendant ce nombre de jours. */
@@ -495,6 +525,16 @@ export interface ConfigMonde {
 }
 
 export interface Stats {
+  /** Capture : invasions arrivées, occupations commencées, occupations brisées (garnison battue), colonies passées à l'occupant. */
+  invasions: number;
+  occupations: number;
+  liberations: number;
+  captures: number;
+  /** Interceptions : combats livrés, gagnés par l'intercepteur, manqués (proie rappelée ou disparue), et valeur de la cargaison prise. */
+  interceptions: number;
+  interceptionsGagnees: number;
+  interceptionsManquees: number;
+  butinInterception: number;
   /** Sauts de portail, et valeur déplacée (unités et ressources, pondérées par VALEUR). */
   sautsPortail: number;
   valeurPortail: number;

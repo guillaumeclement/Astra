@@ -3,7 +3,7 @@ import { AGENTS, ESPIONS, IDS_PRODUCTEURS, PILLABLES, PRODUCTEURS, VALEUR, type 
 import { construireUnites, corrompre, rappelerReseau } from '../commandes.ts';
 import { espionsPourPlafond, maxReseaux, tauxParEspion } from '../espions.ts';
 import { debitActuel, debiter, multiplier, prerequisOk, prodProducteur, tresor } from '../economie.ts';
-import { JOUR } from '../temps.ts';
+import { JOUR, rythmeEco } from '../temps.ts';
 import { IA } from './reglages.ts';
 import { type Ctx, enProduction, meilleurePlanete, nbAchetable, protege } from './contexte.ts';
 import type { Monde, Planete } from '../types.ts';
@@ -44,7 +44,7 @@ export function acheterEspions(ctx: Ctx, p: Planete, budget: Res): void {
     if (r.origine === p.id) enMission += r.espions;
   }
   const cor = ctx.profil.corruption;
-  let places = Math.floor(((cor?.partSolde ?? 0.25) * p.prodParSec.credits * 3600) / (ESPIONS.solde * m.config.vitesseEco)) - enMission;
+  let places = Math.floor(((cor?.partSolde ?? 0.25) * p.prodParSec.credits * 3600) / (ESPIONS.solde * rythmeEco(m.config))) - enMission;
   const acheter = (id: 'contreEspion' | 'espion', voulu: number): void => {
     const def = AGENTS[id];
     if (!prerequisOk(j, p, def.prerequis)) return;
@@ -76,7 +76,7 @@ export function productionEstimee(m: Monde, batiments: Record<IdBatiment, number
     if (r === 'credits' || batiments[id] === 0) continue;
     v += prodProducteur(id, batiments[id], cible) * VALEUR[r];
   }
-  return v * m.config.vitesseEco;
+  return v * rythmeEco(m.config);
 }
 
 /**
@@ -120,7 +120,7 @@ function lancerUnReseau(ctx: Ctx, o: Planete, visees: Set<number>): boolean {
     const cible = m.planetes[r.planete];
     if (cible.proprietaire !== r.proprietaire || protege(ctx, m.joueurs[cible.proprietaire])) continue;
     const butin = productionEstimee(m, r.batiments, cible) * n * taux;
-    const net = butin * (1 - ESPIONS.potsDeVin) - n * ESPIONS.solde * m.config.vitesseEco;
+    const net = butin * (1 - ESPIONS.potsDeVin) - n * ESPIONS.solde * rythmeEco(m.config);
     const score = net / (1 + (r.agents?.contreEspion ?? 0) / n);
     if (net > 0 && (!choix || score > choix.score)) choix = { cible, score, potsDeVin: butin * ESPIONS.potsDeVin };
   }

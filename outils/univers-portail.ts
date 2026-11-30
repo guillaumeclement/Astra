@@ -10,7 +10,7 @@ import { avancerJusqua } from '../moteur/src/simulation.ts';
 import { serialiser } from '../moteur/src/sauvegarde.ts';
 import { JOUR } from '../moteur/src/temps.ts';
 
-const m = creerUnivers({ nbBots: 100, galaxies: 1, graine: 5, avecJoueur: true, vitesseEco: 8, vitesseFlotte: 8 });
+const m = creerUnivers({ nbBots: 100, galaxies: 1, graine: 5, avecJoueur: true, vitesseEco: 1, vitesseFlotte: 2 });
 avancerJusqua(m, JOUR);
 const moi = m.joueurs.find((j) => !j.estBot)!;
 const mere = m.planetes[moi.planetes[0]];

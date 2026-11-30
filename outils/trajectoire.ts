@@ -7,7 +7,7 @@ import { JOUR } from '../moteur/src/temps.ts';
 
 const bots = Number(process.argv[2] ?? 400);
 const jours = Number(process.argv[3] ?? 90);
-const m = creerUnivers({ nbBots: bots, graine: 1, vitesseEco: 8, vitesseFlotte: 8, galaxies: 2, systemes: 250, avecJoueur: false });
+const m = creerUnivers({ nbBots: bots, graine: 1, vitesseEco: 1, vitesseFlotte: 1, galaxies: 2, systemes: 250, avecJoueur: false });
 const k = (n: number): string => (n >= 1e9 ? `${(n / 1e9).toFixed(1)}G` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)}k` : n.toFixed(0));
 let ventesMana = 0;
 let dernier = 0;

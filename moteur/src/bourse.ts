@@ -37,7 +37,7 @@ export function placerOrdre(
 ): Resultat {
   purgerBourse(m);
   const p = m.planetes[planeteId];
-  if (!p || p.proprietaire !== joueurId) return { ok: false, raison: 'planète invalide' };
+  if (!p || p.proprietaire !== joueurId || p.occupation) return { ok: false, raison: 'planète invalide' };
   if (p.batiments.comptoir < 1) return { ok: false, raison: 'il faut un comptoir commercial sur cette planète' };
   if (sens !== 'vente' && sens !== 'achat') return { ok: false, raison: 'sens invalide' };
   if (!(ECHANGEABLES as readonly string[]).includes(ressource)) return { ok: false, raison: 'ressource non échangeable' };

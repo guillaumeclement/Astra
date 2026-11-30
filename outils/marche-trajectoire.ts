@@ -5,7 +5,7 @@ import { avancerJusqua } from '../moteur/src/simulation.ts';
 import { mettreAJour, debitActuel } from '../moteur/src/economie.ts';
 import { ECHANGEABLES, VALEUR } from '../moteur/src/contenu.ts';
 const bots = Number(process.argv[2] ?? 400), jours = Number(process.argv[3] ?? 90), graine = Number(process.argv[4] ?? 1);
-const m = creerUnivers({ nbBots: bots, galaxies: Math.max(1, Math.ceil(bots / 200)), graine, vitesseEco: 8, vitesseFlotte: 8, avecJoueur: false, etalementArriveesJours: 0 });
+const m = creerUnivers({ nbBots: bots, galaxies: Math.max(1, Math.ceil(bots / 200)), graine, vitesseEco: 1, vitesseFlotte: 1, avecJoueur: false, etalementArriveesJours: 0 });
 const G = (x: number) => (Math.abs(x) >= 1e9 ? `${(x / 1e9).toFixed(1)}G` : Math.abs(x) >= 1e6 ? `${(x / 1e6).toFixed(0)}M` : `${(x / 1e3).toFixed(0)}k`);
 let transactionsAvant = 0;
 for (let jour = 10; jour <= jours; jour += 10) {

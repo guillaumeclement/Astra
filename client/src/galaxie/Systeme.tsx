@@ -1,6 +1,6 @@
 /** Panneau d'un système : ses 15 positions, leurs occupants et les actions possibles. */
 import { useEffect, useId, useState } from 'react';
-import { distance, dureeVol, res, vitesseFlotte, type Coord, type Mission } from '@moteur';
+import { distance, dureeVol, res, vitesseFlotte, type Coord, type Mission, rythmeFlotte } from '@moteur';
 import type { VuePosition, VueSysteme } from '@protocole';
 import { api } from '../api.ts';
 import { Astre, Panneau, Relique, Rendements, Statut, teinteAstre, TexteRessources } from '../composants.tsx';
@@ -43,7 +43,7 @@ export function PanneauSysteme({ g, s }: { g: number; s: number }) {
     const nom = pos.planete ? nomPlanete(pos.planete.nom, pos.planete.proprietaire.nom) : '';
     if (etat.joueur.flottesEnVol >= etat.joueur.flottesMax) return notifier('erreur', 'Aucun créneau de flotte libre.');
     if (sondesDispo < sondes) return notifier('erreur', `Pas assez de sondes sur ${planete.nom} : ${nombre(sondesDispo)} / ${nombre(sondes)}.`);
-    const vol = dureeVol(distance(planete.coord, cible), vitesseFlotte({ sonde: sondes }, etat.joueur), 1, etat.config.vitesseFlotte);
+    const vol = dureeVol(distance(planete.coord, cible), vitesseFlotte({ sonde: sondes }, etat.joueur), 1, rythmeFlotte(etat.config));
     void commande(
       { action: 'flotte', planete: planete.id, cible, mission: 'espionnage', vaisseaux: { sonde: sondes }, cargaison: res(), vitesse: 1 },
       `${nombre(sondes)} sonde${sondes > 1 ? 's' : ''} → ${nom} ${texteCoord(cible)} · ${duree(vol)}`,
@@ -177,6 +177,8 @@ function Position({ pos, coord, surAction, surCorruption }: { pos: VuePosition; 
           <span className="position-ligne">
             <strong>{p.nom}</strong>
             {p.reliques?.map((r) => <Relique key={r} r={r} />)}
+            {p.mere && <span className="etiquette-planete">mère</span>}
+            {p.occupant && <span className="etiquette-planete occupee">occupée · {p.occupant}</span>}
             <span className="position-proprio">
               {p.proprietaire.nom} <Statut statut={p.proprietaire.statut} />
               <span className="rang">

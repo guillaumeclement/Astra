@@ -7,7 +7,7 @@ import { HEURE, JOUR } from '../temps.ts';
 import type { Joueur, Monde } from '../types.ts';
 
 /** Comportements que l'on peut essayer sur la moitié des bots d'un même univers (voir `actif`). */
-export type Comportement = 'simulation' | 'composition' | 'reperage' | 'rancune' | 'defense' | 'objectif' | 'traits' | 'prudence' | 'magieCorrupteur' | 'portail';
+export type Comportement = 'simulation' | 'composition' | 'reperage' | 'rancune' | 'defense' | 'objectif' | 'traits' | 'prudence' | 'magieCorrupteur' | 'portail' | 'interception' | 'capture';
 
 export const IA = {
   // ── Comportements ─────────────────────────────────────────────────────────
@@ -35,8 +35,14 @@ export const IA = {
    *   (ressources regroupées ou envoyées, flotte rassemblée, renfort d'une planète attaquée : voir portails.ts).
    *   Coupé (choix du joueur, 30/11/2026) : à l'essai (30/11/2026, 400 bots, 180 jours à ×8, deux graines),
    *   aucun avantage mesurable (+0 % de points, de −8 à +10 %) ; univers entiers : points moyens −12 et −10 %.
+   * - interception : il rattrape une flotte adverse qu'il voit, là où elle se pose, s'il la bat presque à coup
+   *   sûr : celle qui vient de le piller, ou celle que montre un de ses réseaux d'espions (voir interceptions.ts).
+   *   Coupé tant qu'il n'est pas mesuré.
+   * - capture : avec une place de planète libre, il envahit une colonie développée qu'un rapport lui montre
+   *   plutôt que d'en fonder une (voir occupations.ts). Coupé tant qu'il n'est pas mesuré. Libérer ses
+   *   propres colonies occupées n'en dépend pas : il le fait toujours.
    */
-  comportements: { simulation: true, composition: false, reperage: true, rancune: true, defense: false, objectif: false, traits: true, prudence: true, magieCorrupteur: true, portail: false } as Record<
+  comportements: { simulation: true, composition: false, reperage: true, rancune: true, defense: false, objectif: false, traits: true, prudence: true, magieCorrupteur: true, portail: false, interception: false, capture: false } as Record<
     Comportement,
     boolean
   >,
@@ -105,6 +111,18 @@ export const IA = {
   envoisMax: 2,
   /** Cargaison minimale d'un transport de regroupement : en dessous, le trajet ne vaut pas le créneau de flotte. */
   envoiRegroupementMin: 20_000,
+
+  // ── Capture ───────────────────────────────────────────────────────────────
+
+  /** Part de la valeur des bâtiments d'une colonie qu'il compte gagner en la prenant (chaque bâtiment y perd deux niveaux). */
+  captureValeurGardee: 0.4,
+  /** Il part avec ce multiple des troupes qu'il faut débarquer : le combat en tue. */
+  captureMargeTroupes: 1.5,
+
+  // ── Interception ──────────────────────────────────────────────────────────
+
+  /** Part de la valeur détruite chez qui vient de l'attaquer qu'il compte comme un gain (il sera moins pillé). */
+  interceptionDestruction: 0.25,
 
   // ── Portail ───────────────────────────────────────────────────────────────
 

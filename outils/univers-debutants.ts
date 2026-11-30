@@ -6,7 +6,7 @@ import { pointsApprox, protegeDe } from '../moteur/src/classement.ts';
 import { serialiser } from '../moteur/src/sauvegarde.ts';
 import { JOUR } from '../moteur/src/temps.ts';
 
-const m = creerUnivers({ nbBots: 300, graine: 5, avecJoueur: true, etalementArriveesJours: 1, vitesseEco: 4, vitesseFlotte: 4 });
+const m = creerUnivers({ nbBots: 300, graine: 5, avecJoueur: true, etalementArriveesJours: 1, vitesseEco: 0.5, vitesseFlotte: 1 });
 avancerJusqua(m, 1.5 * JOUR);
 const moi = m.joueurs.find((j) => !j.estBot)!;
 moi.pointsInvestis = 1500;

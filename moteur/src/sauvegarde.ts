@@ -13,7 +13,7 @@ import { Rng } from './aleatoire.ts';
 import { FileEvenements, type FileExportee } from './fileEvenements.ts';
 import { IDS_BATIMENTS, IDS_RECHERCHES, REGLES, RESSOURCES, res, type IdRessource, type Res } from './contenu.ts';
 import { crediter, recalculer, total } from './economie.ts';
-import { bourseVide, cleCoord, cleSysteme, gisementsEn, planifier, reliquesAbsentes, statsV18, statsV19, statsV20, statsV21, statsV23, statsV26, statsV29, statsV30 } from './monde.ts';
+import { bourseVide, cleCoord, cleSysteme, gisementsEn, planifier, reliquesAbsentes, statsV18, statsV19, statsV20, statsV21, statsV23, statsV26, statsV29, statsV30, statsV31, statsV32 } from './monde.ts';
 import { planifierApparition } from './reliques.ts';
 import { maintenirPopulation } from './bots/cycle.ts';
 import { dort, heureLocaleDe } from './bots/emploiDuTemps.ts';
@@ -23,7 +23,7 @@ import type { Bourse, ConfigMonde, EtatBot, Evenement, Flotte, Joueur, Monde, Pl
 
 const FORMAT = 'sauvegarde-moteur';
 /** À incrémenter à chaque changement de structure, avec une migration dans `deserialiser`. */
-export const VERSION_SAUVEGARDE = 30;
+export const VERSION_SAUVEGARDE = 33;
 
 type BotDonnees = Omit<EtatBot, 'rng'> & { rng: number[] };
 type JoueurDonnees = Omit<Joueur, 'rapports' | 'bot'> & { rapports: Rapport[]; bot: BotDonnees | null };
@@ -226,6 +226,25 @@ export function deserialiser(texte: string): PartieChargee {
       p.portailPret ??= 0;
     }
     for (const j of s.monde.joueurs as Ancien[]) for (const r of j.rapports as Ancien[]) if (r.batiments) r.batiments.portail ??= 0;
+  }
+  // v31 : interception (compteurs à zéro ; aucune flotte n'est encore suivie).
+  if (s.version < 31) s.monde.stats = { ...statsV31(), ...s.monde.stats };
+  // v32 : capture (aucune occupation en cours, personne n'est immunisé, compteurs à zéro).
+  if (s.version < 32) {
+    s.monde.stats = { ...statsV32(), ...s.monde.stats };
+    for (const p of s.monde.planetes as Ancien[]) {
+      p.occupation ??= null;
+      p.garnison ??= {};
+    }
+    for (const j of s.monde.joueurs as Ancien[]) {
+      j.occupations ??= [];
+      j.immuniteCapture ??= 0;
+    }
+  }
+  // v33 : les vitesses se comptent depuis le rythme de base (économie ×8, flottes ×4 : `RYTHME`) ; la partie garde son allure.
+  if (s.version < 33) {
+    s.monde.config.vitesseEco /= 8;
+    s.monde.config.vitesseFlotte /= 4;
   }
   const monde = depuisDonnees(s.monde);
   // Après migration, les caches (production, énergie) sont recalculés.

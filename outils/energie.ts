@@ -6,7 +6,7 @@ import { BATIMENTS, IDS_BATIMENTS, PRODUCTION, type IdBatiment } from '../moteur
 import { classement } from '../moteur/src/classement.ts';
 import { JOUR } from '../moteur/src/temps.ts';
 
-const vitesse = Number(process.argv[2] ?? 8);
+const vitesse = Number(process.argv[2] ?? 1);
 // Variante à tester : node energie.ts 8 solaire=28
 for (const a of process.argv.slice(3)) {
   const [k, v] = a.split('=');

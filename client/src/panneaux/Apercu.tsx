@@ -93,6 +93,26 @@ export function Apercu() {
             <p className="texte-faible">
               <LienCoord c={planete.coord} /> · {planete.temperature} °C
             </p>
+            {planete.occupation && (
+              <div className="occupation-alerte">
+                <span>
+                  <Icone nom="alerte" taille={16} /> Occupée · perdue dans <CompteARebours fin={planete.occupation.fin} t={t} />
+                </span>
+                <span className="texte-faible">
+                  Garnison :{' '}
+                  {entrees(planete.garnison)
+                    .map(([id, n]) => `${nombre(n)} ${VAISSEAUX[id].nom}`)
+                    .join(', ')}
+                </span>
+                <button
+                  className="bouton"
+                  disabled={Object.keys(planete.vaisseaux).length + Object.keys(planete.abri).length === 0}
+                  onClick={() => void commande({ action: 'sortie', planete: planete.id }, 'Sortie lancée')}
+                >
+                  Sortie
+                </button>
+              </div>
+            )}
             <div className="stocks">
               {/* Seulement ce que la planète produit (ou consomme) : les stocks restent visibles dans la barre du haut. */}
               {RESSOURCES.filter((res) => Math.round(debitEnCours[res] * 3600) !== 0).map((res) => (

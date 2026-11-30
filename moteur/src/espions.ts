@@ -8,6 +8,7 @@
  * production du moment ; il est alors prélevé dans le stock de la cible et
  * livré à la planète d'origine, contre pots-de-vin.
  */
+import { rythmeEco, rythmeFlotte } from './temps.ts';
 import { AGENTS_SALARIES, ESPIONS, PILLABLES, res } from './contenu.ts';
 import { crediter, debitActuel, debiter, mettreAJour, tresor, valeur } from './economie.ts';
 import { distance, dureeVol } from './galaxie.ts';
@@ -32,12 +33,12 @@ export function espionsPourPlafond(j: Pick<Joueur, 'recherches'>): number {
 
 /** Durée du trajet d'un réseau (aller ou retour). Seule la vitesse de l'univers compte : l'interface peut l'appeler. */
 export function dureeInfiltration(m: { config: { vitesseFlotte: number } }, a: Coord, b: Coord): number {
-  return dureeVol(distance(a, b), ESPIONS.vitesse, 1, m.config.vitesseFlotte);
+  return dureeVol(distance(a, b), ESPIONS.vitesse, 1, rythmeFlotte(m.config));
 }
 
 /** Intervalle entre deux rafles, et entre deux soldes (temps de jeu). */
 export function periodeEspions(m: { config: { vitesseEco: number } }): number {
-  return ESPIONS.periode / m.config.vitesseEco;
+  return ESPIONS.periode / rythmeEco(m.config);
 }
 
 /** Solde d'un espion pour une période, en crédits (la vitesse s'annule : plus de production, mais des périodes plus courtes). */

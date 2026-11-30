@@ -1,4 +1,5 @@
 // Abri, missiles et boucliers anti-nucléaires dans une partie simulée.
+import { rythmeEco } from '../moteur/src/temps.ts';
 import { readFileSync } from 'node:fs';
 import { deserialiser } from '../moteur/src/sauvegarde.ts';
 import { VAISSEAUX } from '../moteur/src/contenu.ts';
@@ -13,7 +14,7 @@ console.log(
   `Missiles en stock : légers ${somme((q) => q.missiles.missileLeger ?? 0)}, moyens ${somme((q) => q.missiles.missileMoyen ?? 0)}, lourds ${somme((q) => q.missiles.missileLourd ?? 0)} · silos ${somme((q) => (q.batiments.siloMissiles > 0 ? 1 : 0))} planètes`,
 );
 const gen = m.planetes.filter((q) => q.batiments.generateurBouclier > 0);
-const b = gen.map((q) => bouclierNucleaireA(q, m.t, m.config.vitesseEco));
+const b = gen.map((q) => bouclierNucleaireA(q, m.t, rythmeEco(m.config)));
 console.log(
   `Générateurs : ${gen.length} planètes, ${somme((q) => q.batiments.generateurBouclier)} générateurs · bouclier moyen ${(b.reduce((a, x) => a + x, 0) / Math.max(1, b.length)).toFixed(0)}`,
 );

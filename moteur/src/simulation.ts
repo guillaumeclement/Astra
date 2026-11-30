@@ -14,6 +14,7 @@ import { installerPlanetePrincipale, planeteEn, planifier } from './monde.ts';
 import { penser } from './bots/ia.ts';
 import { abandonner, veutAbandonner } from './bots/cycle.ts';
 import { supprimerJoueur } from './suppression.ts';
+import { conclureOccupation } from './occupation.ts';
 import { apparitionReliques } from './reliques.ts';
 import { prochainReveil } from './bots/emploiDuTemps.ts';
 import { HEURE, MINUTE } from './temps.ts';
@@ -183,6 +184,13 @@ function traiter(m: Monde, ev: Evenement): void {
     case 'suppressionJoueur':
       supprimerJoueur(m, m.joueurs[ev.joueur]);
       return;
+
+    case 'finOccupation': {
+      const p = m.planetes[ev.planete];
+      if (!p.occupation || p.occupation.fin !== ev.t) return; // occupation brisée entre-temps
+      conclureOccupation(m, p);
+      return;
+    }
 
     case 'apparitionReliques':
       apparitionReliques(m, ev.reliques);

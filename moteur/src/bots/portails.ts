@@ -27,7 +27,7 @@ export function limiteSaut(ctx: Ctx, p: Planete, q: Planete): number {
   const { m, j } = ctx;
   if (!actif(m, j, 'portail') || p === q || p.batiments.portail < 1 || q.batiments.portail < 1) return 0;
   if (m.t < p.portailPret || m.t < q.portailPret) return 0;
-  if (ctx.menaces.get(p.id)?.some((f) => f.mission === 'attaque')) return 0;
+  if (ctx.menaces.get(p.id)?.some((f) => f.mission === 'attaque' || f.mission === 'invasion')) return 0;
   const credits = Math.floor(tresor(m, j) - ctx.creditsGardes) - 1;
   if (credits <= 0) return 0;
   return Math.min(capacitePortail(Math.min(p.batiments.portail, q.batiments.portail)), Math.floor(credits / PORTAIL.tauxCredits));

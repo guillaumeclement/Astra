@@ -1,3 +1,4 @@
+import { RYTHME_1 } from './rythme.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RELIQUES, RESSOURCES, res } from '../src/contenu.ts';
@@ -15,7 +16,7 @@ import { JOUR } from '../src/temps.ts';
 import type { Joueur, Monde, Planete } from '../src/types.ts';
 
 function mondeVide(): Monde {
-  return creerUnivers({ nbBots: 0, avecJoueur: true, graine: 3 });
+  return creerUnivers({ ...RYTHME_1, nbBots: 0, avecJoueur: true, graine: 3 });
 }
 
 function idFlotte(r: Resultat): number {
@@ -41,7 +42,7 @@ function donner(m: Monde, r: (typeof RESSOURCES)[number], p: Planete): void {
 }
 
 test('les reliques apparaissent au jour 3, une par bot, sur leur planète principale', () => {
-  const m = creerUnivers({ nbBots: 12, galaxies: 1, avecJoueur: true, graine: 5 });
+  const m = creerUnivers({ ...RYTHME_1, nbBots: 12, galaxies: 1, avecJoueur: true, graine: 5 });
   avancerJusqua(m, RELIQUES.apparition - 1);
   assert.ok(RESSOURCES.every((r) => m.reliques[r] === null));
   avancerJusqua(m, RELIQUES.apparition);
@@ -162,7 +163,7 @@ test('les reliques d’un joueur retiré de l’univers réapparaissent chez un 
 });
 
 test('sauvegarde : les reliques sont gardées, et une partie d’avant les reliques les reçoit à son chargement', () => {
-  const m = creerUnivers({ nbBots: 10, galaxies: 1, avecJoueur: true, graine: 7 });
+  const m = creerUnivers({ ...RYTHME_1, nbBots: 10, galaxies: 1, avecJoueur: true, graine: 7 });
   avancerJusqua(m, RELIQUES.apparition + JOUR);
   const texte = serialiser(m, 0, 0);
   const { monde } = deserialiser(texte);

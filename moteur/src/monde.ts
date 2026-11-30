@@ -112,7 +112,19 @@ export function statsVides(): Stats {
     ...statsV26(),
     ...statsV29(),
     ...statsV30(),
+    ...statsV31(),
+    ...statsV32(),
   };
+}
+
+/** Compteurs apparus en version 32 de la sauvegarde (capture), à zéro. */
+export function statsV32(): Pick<Stats, 'invasions' | 'occupations' | 'liberations' | 'captures'> {
+  return { invasions: 0, occupations: 0, liberations: 0, captures: 0 };
+}
+
+/** Compteurs apparus en version 31 de la sauvegarde (interception), à zéro. */
+export function statsV31(): Pick<Stats, 'interceptions' | 'interceptionsGagnees' | 'interceptionsManquees' | 'butinInterception'> {
+  return { interceptions: 0, interceptionsGagnees: 0, interceptionsManquees: 0, butinInterception: 0 };
 }
 
 /** Compteurs apparus en version 30 de la sauvegarde (portail), à zéro. */
@@ -254,6 +266,8 @@ export function creerJoueur(m: Monde, nom: string, bot: EtatBot | null, arrivee:
     estBot: bot !== null,
     arrivee,
     planetes: [],
+    occupations: [],
+    immuniteCapture: 0,
     credits: 0,
     recherches: zeroRecherches(),
     recherche: null,
@@ -303,6 +317,8 @@ export function creerPlanete(m: Monde, j: Joueur, coord: Coord, nom: string): Pl
     fileEspionnage: [],
     fileSilo: [],
     fileArcanes: [],
+    occupation: null,
+    garnison: {},
     infiltres: [],
     fuite: 0,
     prochaineRafle: null,
@@ -329,6 +345,11 @@ export function installerPlanetePrincipale(m: Monde, j: Joueur): Planete | null 
   recalculer(m, p);
   tresor(m, j); // les crédits de départ vont au trésor
   return p;
+}
+
+/** Places de planète prises : ses planètes, et les colonies qu'il occupe (elles lui reviendront). */
+export function placesPrises(j: Pick<Joueur, 'planetes' | 'occupations'>): number {
+  return j.planetes.length + j.occupations.length;
 }
 
 export function maxPlanetes(j: Joueur): number {

@@ -1,3 +1,4 @@
+import { RYTHME_1 } from './rythme.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { annulerOrdre, carnet, placerOrdre, purgerBourse } from '../src/bourse.ts';
@@ -9,7 +10,7 @@ import { creerUnivers } from '../src/univers.ts';
 import { HEURE } from '../src/temps.ts';
 
 function marche() {
-  const m = creerUnivers({ nbBots: 0, avecJoueur: true, graine: 4 });
+  const m = creerUnivers({ ...RYTHME_1, nbBots: 0, avecJoueur: true, graine: 4 });
   const a = m.joueurs[0];
   const pa = m.planetes[0];
   const b = creerJoueur(m, 'Marchand', null, 0);

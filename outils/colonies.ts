@@ -5,10 +5,10 @@ import { maxPlanetes } from '../moteur/src/monde.ts';
 import { JOUR } from '../moteur/src/temps.ts';
 import { IDS_PROFILS } from '../moteur/src/bots/profils.ts';
 
-const m = creerUnivers({ nbBots: 1000, graine: 1, avecJoueur: true, vitesseEco: 8, vitesseFlotte: 8 });
+const m = creerUnivers({ nbBots: 1000, graine: 1, avecJoueur: true, vitesseEco: 1, vitesseFlotte: 1 });
 for (const jour of [10, 20, 30]) {
   avancerJusqua(m, jour * JOUR);
-  console.log(`\nJour ${jour} (×8)`);
+  console.log(`\nJour ${jour}`);
   for (const profil of IDS_PROFILS) {
     const js = m.joueurs.filter((j) => j.bot?.profil === profil && !j.bot.inactif && j.planetes.length > 0);
     const n = js.map((j) => j.planetes.length);

@@ -33,6 +33,10 @@ import {
   rappelerReseau,
   rattraper,
   sauterPortail,
+  flottesReperees,
+  intercepter,
+  sortir,
+  reglerVitesses,
   reprendrePartie,
   serialiser,
   type ConfigMonde,
@@ -48,6 +52,8 @@ export interface OptionsPartie {
   fichier: string;
   nouvelle: boolean;
   config: Partial<ConfigMonde>;
+  /** Vitesses demandées au lancement : elles remplacent celles d'une partie reprise. */
+  vitesses?: { vitesseEco?: number; vitesseFlotte?: number };
 }
 
 type Abonne = (s: Signal) => void;
@@ -65,6 +71,8 @@ export class Partie {
   private readonly fichier: string;
   private readonly abonnes = new Set<Abonne>();
   private menacesConnues = new Set<number>();
+  /** Flottes étrangères repérées (suivies, ou vues par un réseau) : leur liste, pour savoir quand elle change. */
+  private repereesConnues = '';
   private dernierMessage = 0;
   private readonly cacheClassement = new Map<TypeClassement, { t: number; lignes: LigneClassement[]; rangs: Map<number, number> }>();
 
@@ -88,6 +96,11 @@ export class Partie {
         `Partie reprise : ${(partie.rattrape / HEURE).toFixed(1)} h de jeu rattrapées ` +
           `en ${((performance.now() - debut) / 1000).toFixed(1)} s.`,
       );
+      const { config } = partie.monde;
+      const avant = `économie ×${config.vitesseEco}, flottes ×${config.vitesseFlotte}`;
+      if (o.vitesses) reglerVitesses(partie.monde, o.vitesses);
+      const vitesses = `économie ×${config.vitesseEco}, flottes ×${config.vitesseFlotte}`;
+      console.log(vitesses === avant ? `Vitesses : ${vitesses}.` : `Vitesses changées : ${avant} → ${vitesses}.`);
       return new Partie(partie.monde, partie.origineMs, o.fichier);
     }
     if (existsSync(o.fichier)) {
@@ -99,7 +112,7 @@ export class Partie {
     // Les bots dorment la nuit de l'heure réelle : l'univers retient l'heure locale de sa création.
     const maintenant = Date.now();
     const monde = creerUnivers({ ...o.config, avecJoueur: true, heureDepart: heureLocaleDe(maintenant) });
-    console.log(`Nouvel univers : ${monde.config.nbBots} bots, vitesse x${monde.config.vitesseEco}.`);
+    console.log(`Nouvel univers : ${monde.config.nbBots} bots, économie ×${monde.config.vitesseEco}, flottes ×${monde.config.vitesseFlotte}.`);
     const partie = new Partie(monde, maintenant, o.fichier);
     partie.sauver();
     return partie;
@@ -132,12 +145,14 @@ export class Partie {
     }
     const menaces = this.menaces();
     const nouvelles = [...menaces].filter((id) => !this.menacesConnues.has(id));
-    const changement = nouvelles.length > 0 || menaces.size !== this.menacesConnues.size;
+    const reperees = this.reperees();
+    const changement = nouvelles.length > 0 || menaces.size !== this.menacesConnues.size || reperees !== this.repereesConnues;
     this.menacesConnues = menaces;
+    this.repereesConnues = reperees;
     const mission = (id: number) => this.monde.flottes.get(id)?.mission;
     const alerte =
       nouvelles.some((id) => mission(id) === 'frappe') ? 'Missiles en approche !'
-      : nouvelles.some((id) => mission(id) === 'attaque') ? 'Flotte hostile en approche !'
+      : nouvelles.some((id) => mission(id) === 'attaque' || mission(id) === 'invasion' || mission(id) === 'interception') ? 'Flotte hostile en approche !'
       : undefined;
     if (concerne || changement) this.signaler(alerte);
   }
@@ -262,6 +277,10 @@ export class Partie {
         return ev.joueur === this.joueurId;
       case 'apparitionReliques':
         return true;
+      case 'finOccupation': {
+        const p = m.planetes[ev.planete];
+        return p.proprietaire === this.joueurId || p.occupation?.occupant === this.joueurId;
+      }
       default:
         return false;
     }
@@ -275,6 +294,12 @@ export class Partie {
       if (planeteEn(this.monde, f.cible)?.proprietaire === this.joueurId) ids.add(f.id);
     }
     return ids;
+  }
+
+  private reperees(): string {
+    return flottesReperees(this.monde, this.monde.joueurs[this.joueurId])
+      .map((x) => `${x.flotte.id}${x.flotte.enRetour ? 'r' : 'a'}`)
+      .join(',');
   }
 
   private executer(c: Commande): Resultat {
@@ -298,6 +323,10 @@ export class Partie {
         return envoyerFlotte(m, j, c.planete, c.cible, c.mission, c.vaisseaux, c.cargaison, c.vitesse, c.munitions === true);
       case 'rappel':
         return entier(c.flotte) ? rappelerFlotte(m, j, c.flotte) : invalide();
+      case 'sortie':
+        return entier(c.planete) ? sortir(m, j, c.planete) : invalide();
+      case 'interception':
+        return entier(c.planete) && entier(c.flotte) && objet(c.vaisseaux) ? intercepter(m, j, c.planete, c.flotte, c.vaisseaux) : invalide();
       case 'portail':
         if (!entier(c.planete) || !entier(c.destination) || !objet(c.unites) || !objet(c.ressources)) return invalide();
         return sauterPortail(m, j, c.planete, c.destination, c.unites, c.ressources);

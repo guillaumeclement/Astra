@@ -53,7 +53,7 @@ import type { LotChantier, Planete, Rapport, Vaisseaux } from '../types.ts';
  * les autres ressources), partagé selon la production de crédits de chacune.
  */
 export function repartirCredits(ctx: Ctx, reserves: readonly (Res | null)[]): number[] {
-  const k = 1 - ctx.partMilitaire;
+  const k = 1 - partHorsEpargne(ctx);
   const garde = reserves.reduce((s, r) => s + (r?.credits ?? 0), 0);
   const libre = Math.max(0, tresor(ctx.m, ctx.j) - k * garde);
   const debits = ctx.planetes.map((p) => Math.max(0, debitActuel(p).credits));
@@ -61,11 +61,16 @@ export function repartirCredits(ctx: Ctx, reserves: readonly (Res | null)[]): nu
   return debits.map((d) => (somme > 0 ? (libre * d) / somme : libre / debits.length));
 }
 
+/** Part du surplus que le bot ne met pas de côté pour ses bâtiments : sa part militaire ; pour un arcaniste, celle de son armée de mages. */
+function partHorsEpargne(ctx: Ctx): number {
+  return Math.max(ctx.partMilitaire, ctx.profil.arcanes?.partArmee ?? 0);
+}
+
 export function acheterUnites(ctx: Ctx, p: Planete, reserve: Res | null, credits: number): void {
   const { m, j, bot, profil } = ctx;
   // On ne met de côté pour le prochain bâtiment qu'à proportion de la part
   // économique du profil : un raideur arme sa flotte même en période d'épargne.
-  const k = 1 - ctx.partMilitaire;
+  const k = 1 - partHorsEpargne(ctx);
   const budget = res();
   for (const r of RESSOURCES) budget[r] = Math.max(0, p.stock[r] - k * (reserve?.[r] ?? 0));
   budget.credits = credits; // sa part du trésor (voir `repartirCredits`)
@@ -122,7 +127,7 @@ export function acheterUnites(ctx: Ctx, p: Planete, reserve: Res | null, credits
   // Les profils offensifs gardent quelques sondes sur leur planète principale ; le corrupteur, beaucoup.
   // Les autres aussi, dès qu'une relique est en vue dans leur galaxie, ou qu'un rival est à leur portée.
   if ((profil.agressivite >= 0.3 || profil.corruption || reliquesEnVue(ctx).length > 0 || rivauxAPortee(ctx).length > 0) && p.id === j.planetes[0]) {
-    const manque = (profil.corruption?.sondesGardees ?? 6) - (p.vaisseaux.sonde ?? 0) - enProduction(p, 'sonde');
+    const manque = (profil.corruption?.sondesGardees ?? profil.conquete?.sondesGardees ?? 6) - (p.vaisseaux.sonde ?? 0) - enProduction(p, 'sonde');
     if (manque > 0 && prerequisOk(j, p, VAISSEAUX.sonde.prerequis)) {
       const nb = Math.min(manque, nbAchetable(VAISSEAUX.sonde.cout, budget, 1));
       if (nb > 0 && construireUnites(m, j.id, p.id, 'sonde', nb).ok) debiter(budget, multiplier(VAISSEAUX.sonde.cout, nb));
@@ -130,9 +135,11 @@ export function acheterUnites(ctx: Ctx, p: Planete, reserve: Res | null, credits
   }
 
   // Au plus 60 % du budget (flotte comprise) : au-delà, la défense étoufferait l'économie qu'elle protège.
-  const partDefense = Math.min(0.6 - profil.partMilitaire, profil.partDefense * menace);
+  // Le chasseur de reliques fortifie la planète qui porte les siennes, au-delà de ce plafond.
+  const defenseRelique = reliquesSur(m, p).length > 0 ? profil.reliques?.defenseRelique : undefined;
+  const partDefense = defenseRelique ?? Math.min(0.6 - profil.partMilitaire, profil.partDefense * menace);
   // Flotte et défenses partagent la file du chantier : les profils pacifiques servent d'abord leurs défenses.
-  const defenseDabord = profil.agressivite < 0.3;
+  const defenseDabord = profil.agressivite < 0.3 || defenseRelique !== undefined;
   if (defenseDabord) acheterSelon(ctx, p, ctx.composition.defense, DEFENSES, p.defenses, multiplier(budget, partDefense));
   acheterSelon(ctx, p, ctx.composition.flotte, VAISSEAUX, p.vaisseaux, multiplier(budget, ctx.partMilitaire));
   if (!defenseDabord) acheterSelon(ctx, p, ctx.composition.defense, DEFENSES, p.defenses, multiplier(budget, partDefense));

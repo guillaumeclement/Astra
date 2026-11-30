@@ -12,6 +12,7 @@ import {
   type IdRecherche,
   type IdRessource,
   type IdUnite,
+  type IdVaisseau,
   type Res,
 } from '../contenu.ts';
 import { placerOrdre } from '../bourse.ts';
@@ -159,10 +160,10 @@ export function flottesEnVue(m: Monde, j: Joueur): Pick<Ctx, 'menaces' | 'retour
       miennes.push(f);
       continue;
     }
-    if (f.mission !== 'attaque' && f.mission !== 'frappe') continue;
+    if (f.mission !== 'attaque' && f.mission !== 'invasion' && f.mission !== 'frappe') continue;
     const cible = planeteEn(m, f.cible);
     if (!cible || cible.proprietaire !== j.id) continue;
-    if (f.mission === 'attaque') {
+    if (f.mission !== 'frappe') {
       // Une flotte met autant de temps à rentrer qu'à venir.
       const retour = f.enRetour ? f.retour : f.arrivee + (f.arrivee - f.depart);
       retoursHostiles.set(f.origine, Math.min(retoursHostiles.get(f.origine) ?? Infinity, retour));
@@ -175,21 +176,28 @@ export function flottesEnVue(m: Monde, j: Joueur): Pick<Ctx, 'menaces' | 'retour
   return { menaces, retoursHostiles, miennes };
 }
 
-/** Valeur des vaisseaux de combat d'un ensemble d'unités (voir `flotteDeCombat`). */
-function valeurCombat(v: Vaisseaux): number {
-  return valeur(sommeCouts(flotteDeCombat(v), VAISSEAUX));
+/** Valeur des vaisseaux de combat d'un ensemble d'unités (voir `flotteDeCombat`) ; `auSol` : et de ses combattants au sol. */
+function valeurCombat(v: Vaisseaux, auSol: boolean): number {
+  return valeur(sommeCouts(auSol ? forceDeRaid(v, true) : flotteDeCombat(v), VAISSEAUX));
 }
 
 /**
  * Base des raids : la planète qui a la plus grosse flotte de combat, en comptant celle qui est à
  * l'abri et celle qui est en vol et y reviendra (ou la rejoint, en stationnement). Sinon, pendant
  * un raid, la base passerait à une autre planète, et le rassemblement renverrait la flotte de l'une
- * à l'autre. Sans flotte de combat : la planète qui a le plus de vaisseaux.
+ * à l'autre. Sans flotte de combat : la planète qui a le plus de vaisseaux. `auSol` (arcanistes) : ses
+ * combattants au sol comptent comme sa flotte, puisque ce sont eux qui partent en raid.
  */
-export function baseDesRaids(m: Monde, j: Joueur, planetes: Planete[], miennes: readonly Flotte[]): { base: Planete; rattachee: Map<number, number> } {
+export function baseDesRaids(
+  m: Monde,
+  j: Joueur,
+  planetes: Planete[],
+  miennes: readonly Flotte[],
+  auSol = false,
+): { base: Planete; rattachee: Map<number, number> } {
   const rattachee = new Map<number, number>();
   const ajouter = (id: number, v: Vaisseaux): void => {
-    const x = valeurCombat(v);
+    const x = valeurCombat(v, auSol);
     if (x > 0) rattachee.set(id, (rattachee.get(id) ?? 0) + x);
   };
   for (const p of planetes) {
@@ -271,6 +279,19 @@ export function enProduction(p: Planete, unite: IdUnite | IdAgent): number {
 export function flotteDeCombat(v: Vaisseaux): Vaisseaux {
   const out: Vaisseaux = {};
   for (const [id, n] of entrees(v)) if (VAISSEAUX[id].attaque >= 20 && VAISSEAUX[id].vitesse >= IA.vitesseMinRaid) out[id] = n;
+  return out;
+}
+
+/** Unités au sol qui combattent avec la flotte : troupes, mages offensifs et invocateurs (pas les maîtres, qui forment les mages). */
+export function combattantAuSol(id: IdVaisseau): boolean {
+  const d = VAISSEAUX[id];
+  return d.terrestre === true && id !== 'maitreMagicien' && (!d.sort || d.sort === 'deflagration' || d.sort === 'invocation');
+}
+
+/** Ce qui fait la force d'un raid : les vaisseaux de combat et, pour un arcaniste (`auSol`), ses combattants au sol. */
+export function forceDeRaid(v: Vaisseaux, auSol: boolean): Vaisseaux {
+  const out = flotteDeCombat(v);
+  if (auSol) for (const [id, n] of entrees(v)) if (combattantAuSol(id)) out[id] = n;
   return out;
 }
 

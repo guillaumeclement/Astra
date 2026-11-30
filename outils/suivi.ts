@@ -3,7 +3,7 @@
 // Les relevés ne touchent pas à la partie (stocks calculés sans mise à jour) : la partie est la même que sans suivi.
 // Ils sont réécrits dans <sortie>/suivi.json à chaque pas, si bien qu'une partie interrompue garde les siens ;
 // la sauvegarde finale va dans <sortie>/partie.json. Rapport : node outils/suivi-rapport.ts <sortie>/suivi.json
-// Usage : node outils/suivi.ts --sortie <dossier> [--bots 2000] [--jours 365] [--graine 1] [--pas 5] [--galaxies 8] [--vitesse 8]
+// Usage : node outils/suivi.ts --sortie <dossier> [--bots 2000] [--jours 365] [--graine 1] [--pas 5] [--galaxies 8] [--vitesse-eco 1] [--vitesse-flottes 1]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -25,14 +25,14 @@ const { values: o } = parseArgs({
     graine: { type: 'string', default: '1' },
     pas: { type: 'string', default: '5' },
     galaxies: { type: 'string', default: '8' },
-    vitesse: { type: 'string', default: '8' },
+    'vitesse-eco': { type: 'string', default: '1' },
+    'vitesse-flottes': { type: 'string', default: '1' },
   },
 });
 if (!o.sortie) throw new Error('--sortie <dossier> manquant');
 mkdirSync(o.sortie, { recursive: true });
 const jours = Number(o.jours);
 const pas = Math.max(1, Number(o.pas));
-const vitesse = Number(o.vitesse);
 
 const med = (x: number[]): number => [...x].sort((a, b) => a - b)[Math.floor(x.length / 2)] ?? 0;
 const quantile = (x: number[], q: number): number => [...x].sort((a, b) => a - b)[Math.min(x.length - 1, Math.floor(x.length * q))] ?? 0;
@@ -202,12 +202,12 @@ function releve(m: Monde, calculS: number) {
 const m = creerUnivers({
   nbBots: Number(o.bots),
   graine: Number(o.graine),
-  vitesseEco: vitesse,
-  vitesseFlotte: vitesse,
+  vitesseEco: Number(o['vitesse-eco']),
+  vitesseFlotte: Number(o['vitesse-flottes']),
   galaxies: Number(o.galaxies),
   avecJoueur: false,
 });
-console.log(`${m.config.nbBots} bots · ${m.config.galaxies} galaxies · ×${vitesse} · graine ${m.config.graine} · ${jours} jours, relevé tous les ${pas} jours`);
+console.log(`${m.config.nbBots} bots · ${m.config.galaxies} galaxies · économie ×${m.config.vitesseEco} · flottes ×${m.config.vitesseFlotte} · graine ${m.config.graine} · ${jours} jours, relevé tous les ${pas} jours`);
 const releves: ReturnType<typeof releve>[] = [];
 const debut = performance.now();
 for (let jour = pas; jour <= jours; jour += pas) {

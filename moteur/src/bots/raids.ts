@@ -2,6 +2,7 @@
  * Raids des bots : choix de la cible et de la flotte engagée, troupes et mages embarqués, recycleurs,
  * rassemblement de la flotte sur la base des raids, frappes de missiles.
  */
+import { rythmeEco, rythmeFlotte } from '../temps.ts';
 import { DEFENSES, FRAPPES, MAGIE, MISSILES, REGLES, URANIUM, VAISSEAUX, VALEUR, res, type IdUnite, type IdVaisseau, type Res } from '../contenu.ts';
 import { envoyerFlotte, lancerMissiles, porteeMissiles, sauterPortail } from '../commandes.ts';
 import { puissance } from '../combat.ts';
@@ -25,7 +26,7 @@ import {
 import { consommation, distance, dureeVol, vitesseFlotte } from '../galaxie.ts';
 import { cleCoord, coordDeCle, maxFlottes } from '../monde.ts';
 import { IA, actif } from './reglages.ts';
-import { type Ctx, TRANSPORTEURS, flotteDeCombat, meilleurePlanete, noterBesoin, protege } from './contexte.ts';
+import { type Ctx, TRANSPORTEURS, combattantAuSol, flotteDeCombat, forceDeRaid, meilleurePlanete, noterBesoin, protege, transporteursPour } from './contexte.ts';
 import { siloAPortee } from './unites.ts';
 import { noterFerme, rivauxAPortee, sonder, valeurReliques, vitessePourArriverApres } from './reperage.ts';
 import { prixDe } from './marche.ts';
@@ -114,9 +115,15 @@ export function piller(ctx: Ctx, retenues: ReadonlySet<number>): void {
 
   // Munitions à l'uranium : +20 % d'attaque, soit environ +10 % de puissance estimée.
   const munissable = j.recherches.armement >= URANIUM.armementMunitions;
+  // L'arcaniste engage la plus grande part de ses mages : ils sont sa flotte.
+  const partEnRaid = profil.arcanes?.partEnRaid ?? IA.partTroupesEnRaid;
+  const auSol = profil.arcanes !== undefined;
+  // Le chasseur de reliques laisse une garde sur sa base quand elle porte une relique.
+  const partMax = profil.reliques && reliquesSur(m, origine).length > 0 ? 1 - profil.reliques.gardeRelique : 1;
   for (let raid = 0; raid < 3 && libres > 0; raid++) {
     const combat = flotteDeCombat(origine.vaisseaux);
-    const force = puissance(j, combat);
+    // La force qu'il se connaît : pour un arcaniste, ses combattants au sol en font partie (ils embarquent : voir `embarquerTroupes`).
+    const force = auSol ? puissance(j, forceDeRaid(origine.vaisseaux, true)) : puissance(j, combat);
     // Recycleurs prêts à suivre l'attaque, s'il reste un créneau pour eux.
     const recycleurs = libres >= 2 ? (origine.vaisseaux.recycleur ?? 0) : 0;
     const capaciteRecycleurs = capaciteCargo({ recycleur: recycleurs }, soutes);
@@ -141,13 +148,15 @@ export function piller(ctx: Ctx, retenues: ReadonlySet<number>): void {
       // Ses reliques passent au vainqueur : il les convoite (voir `valeurReliques`).
       const relique = valeurReliques(ctx, cible);
       // La part de la flotte de combat engagée (la puissance est proportionnelle au nombre d'unités).
-      const part = !entier && partage && risque > 0 ? Math.min(1, (IA.surplusRaid * requis) / Math.max(1, force)) : 1;
+      const part = !entier && partage && risque > 0 ? Math.min(partMax, (IA.surplusRaid * requis) / Math.max(1, force)) : partMax;
       const engagee = part < 1 ? fraction(combat, part) : combat;
-      const forceEngagee = part < 1 ? puissance(j, engagee) : force;
+      const forceEngagee = part < 1 || auSol ? puissance(j, engagee) : force;
       const forceMunie = forceEngagee * Math.sqrt(1 + URANIUM.bonusMunitions);
       // Contre une cible défendue, des troupes embarquent si elles servent (voir `embarquerTroupes`) : elles comptent dans la force.
       const troupes =
-        risque > 0 ? embarquerTroupes(origine.vaisseaux, engagee, r, total(butin), (munissable ? forceMunie : forceEngagee) >= requis, j.recherches.soutes) : {};
+        risque > 0 ?
+          embarquerTroupes(origine.vaisseaux, engagee, r, total(butin), (munissable ? forceMunie : forceEngagee) >= requis, j.recherches.soutes, partEnRaid)
+        : {};
       const assaut = nbUnites(troupes) > 0 ? { ...engagee, ...troupes } : engagee;
       const forceAssaut = assaut === engagee ? forceEngagee : puissance(j, assaut);
       const forceUtile = munissable ? forceAssaut * Math.sqrt(1 + URANIUM.bonusMunitions) : forceAssaut;
@@ -162,7 +171,7 @@ export function piller(ctx: Ctx, retenues: ReadonlySet<number>): void {
       let defendue = false;
       let fixe = 0;
       if (risque === 0 || (!refuse && forceUtile >= besoin)) {
-        envoi = composerRaid(origine.vaisseaux, assaut, total(butin), risque > 0, soutes);
+        envoi = composerRaid(origine.vaisseaux, assaut, total(butin), risque > 0, soutes, auSol);
         // Rien à emporter ni personne en position : un seul vaisseau suffit à prendre la relique.
         if (!envoi && relique > 0 && risque === 0) envoi = porteur(origine.vaisseaux);
         partiel = part < 1;
@@ -198,7 +207,7 @@ export function piller(ctx: Ctx, retenues: ReadonlySet<number>): void {
       if (!envoi || gain < seuil) return null;
       // Sa flotte, partie nous attaquer, serait rentrée avant le raid.
       const retour = ctx.retoursHostiles.get(cible.id);
-      if (retour !== undefined && m.t + dureeVol(dist, vitesseFlotte(envoi, j), 1, m.config.vitesseFlotte) >= retour - IA.margeArrivee) return null;
+      if (retour !== undefined && m.t + dureeVol(dist, vitesseFlotte(envoi, j), 1, rythmeFlotte(m.config)) >= retour - IA.margeArrivee) return null;
       return {
         rapport: r,
         cible,
@@ -224,7 +233,9 @@ export function piller(ctx: Ctx, retenues: ReadonlySet<number>): void {
      */
     function convoiter(cible: Planete, besoin: number, force: number, gain: number, dist: number): void {
       if (profil.agressivite < 0.3 && reliquesSur(m, cible).length === 0) return;
-      if (gain < IA.objectifGain * seuil || besoin > IA.objectifEcart * Math.max(1, force)) return;
+      // Le chasseur de reliques vise plus haut : il s'armera le temps qu'il faut.
+      const ecart = profil.reliques && reliquesSur(m, cible).length > 0 ? profil.reliques.ecartObjectif : IA.objectifEcart;
+      if (gain < IA.objectifGain * seuil || besoin > ecart * Math.max(1, force)) return;
       const attrait = gain / Math.sqrt(dist);
       if (!convoitee || attrait > convoitee.attrait) convoitee = { cible, besoin, attrait };
     }
@@ -306,7 +317,9 @@ export function piller(ctx: Ctx, retenues: ReadonlySet<number>): void {
  */
 function viser(ctx: Ctx, convoitee: { cible: Planete; besoin: number } | null): void {
   const { m, j, bot } = ctx;
-  if (!convoitee || !actif(m, j, 'objectif')) return;
+  if (!convoitee) return;
+  // Le chasseur de reliques garde toujours en tête la relique qu'il ne peut pas encore prendre.
+  if (!actif(m, j, 'objectif') && !(ctx.profil.reliques && reliquesSur(m, convoitee.cible).length > 0)) return;
   const { cible, besoin } = convoitee;
   // Il a déjà un objectif : il s'y tient, et met seulement à jour la force qu'il lui faut.
   if (bot.objectif) {
@@ -378,10 +391,12 @@ function suivreAvecRecycleurs(ctx: Ctx, origine: Planete, cible: Coord, debris: 
 /**
  * Cible défendue : toute la flotte de combat part, avec les troupes choisies.
  * Dans tous les cas, on ajoute assez de soute pour le butin, en plus de la place prise par les troupes.
+ * `auSol` (arcanistes) : ses mages n'ont pas de vaisseaux de combat pour les porter ; les transporteurs
+ * ajoutés les emportent d'abord, puis le butin.
  */
-function composerRaid(dispo: Vaisseaux, combat: Vaisseaux, butin: number, defendue: boolean, soutes: number): Vaisseaux | null {
+function composerRaid(dispo: Vaisseaux, combat: Vaisseaux, butin: number, defendue: boolean, soutes: number, auSol = false): Vaisseaux | null {
   const envoi: Vaisseaux = defendue ? { ...combat } : {};
-  let soute = capaciteLibre(envoi, soutes);
+  let soute = auSol ? capaciteCargo(envoi, soutes) - encombrement(envoi) : capaciteLibre(envoi, soutes);
   for (const id of TRANSPORTEURS) {
     const n = dispo[id] ?? 0;
     if (n === 0 || soute >= butin) continue;
@@ -392,13 +407,9 @@ function composerRaid(dispo: Vaisseaux, combat: Vaisseaux, butin: number, defend
   }
   // Ni défense ni transporteur : les vaisseaux de combat emportent ce qu'ils peuvent.
   if (soute === 0 && !defendue) Object.assign(envoi, combat);
+  // Pas assez de transporteurs pour ses mages : pas de raid.
+  if (auSol && soute < 0) return null;
   return nbUnites(envoi) > 0 ? envoi : null;
-}
-
-/** Unités au sol qui combattent avec la flotte : troupes, mages offensifs et invocateurs (pas les maîtres, qui forment les mages). */
-function combattantAuSol(id: IdVaisseau): boolean {
-  const d = VAISSEAUX[id];
-  return d.terrestre === true && id !== 'maitreMagicien' && (!d.sort || d.sort === 'deflagration' || d.sort === 'invocation');
 }
 
 /**
@@ -413,7 +424,7 @@ function combattantAuSol(id: IdVaisseau): boolean {
  *   butin. La soute disponible est celle de la flotte de combat et de tous les
  *   transporteurs de la planète.
  */
-function embarquerTroupes(dispo: Vaisseaux, combat: Vaisseaux, r: Rapport, butin: number, flotteSuffit: boolean, soutes: number): Vaisseaux {
+function embarquerTroupes(dispo: Vaisseaux, combat: Vaisseaux, r: Rapport, butin: number, flotteSuffit: boolean, soutes: number, part: number): Vaisseaux {
   const adverses: Partial<Record<IdUnite, number>> = { ...r.vaisseaux, ...r.defenses };
   const auSol = nbUnites(r.defenses ?? {}) > 0 || entrees(r.vaisseaux ?? {}).some(([id]) => VAISSEAUX[id].terrestre);
   if (flotteSuffit && !auSol) return {};
@@ -422,7 +433,7 @@ function embarquerTroupes(dispo: Vaisseaux, combat: Vaisseaux, r: Rapport, butin
   let place = capaciteCargo(transport, soutes) - (flotteSuffit ? butin : 0);
   const candidats = entrees(dispo)
     .filter(([id]) => combattantAuSol(id))
-    .map(([id, n]) => ({ id, n: Math.floor(n * IA.partTroupesEnRaid), utilite: utiliteContre(id, adverses, Math.floor(n * IA.partTroupesEnRaid)) }))
+    .map(([id, n]) => ({ id, n: Math.floor(n * part), utilite: utiliteContre(id, adverses, Math.floor(n * part)) }))
     .sort((a, b) => b.utilite - a.utilite);
   const troupes: Vaisseaux = {};
   for (const { id, n } of candidats) {
@@ -582,6 +593,23 @@ export function rassemblerFlotte(ctx: Ctx): void {
     if (p === base || ctx.menaces.has(p.id)) continue;
     const envoi = flotteDeCombat(p.vaisseaux);
     if (p.vaisseaux.recycleur) envoi.recycleur = p.vaisseaux.recycleur;
+    // L'arcaniste réunit aussi ses mages de combat : les transporteurs de la planète en emportent ce qu'ils peuvent,
+    // et restent à la base, où les raids en ont besoin.
+    if (profil.arcanes) {
+      const soutes = j.recherches.soutes;
+      const mages: Vaisseaux = {};
+      for (const [id, n] of entrees(p.vaisseaux)) if (combattantAuSol(id)) mages[id] = n;
+      const porteurs = transporteursPour(p.vaisseaux, encombrement(mages) - capaciteCargo(envoi, soutes), soutes);
+      let place = capaciteCargo(envoi, soutes) + capaciteCargo(porteurs, soutes);
+      for (const [id, n] of entrees(mages)) {
+        const parUnite = VAISSEAUX[id].encombrement ?? 1;
+        const k = Math.min(n, Math.floor(place / parUnite));
+        if (k <= 0) continue;
+        envoi[id] = k;
+        place -= k * parUnite;
+      }
+      if (nbUnites(porteurs) > 0 && entrees(envoi).some(([id]) => combattantAuSol(id))) Object.assign(envoi, porteurs);
+    }
     const v = valeur(sommeCouts(envoi, VAISSEAUX));
     if (v < seuil) continue;
     // Par le portail, s'il est prêt : ce que sa capacité laisse passer, les plus gros vaisseaux d'abord.
@@ -618,7 +646,7 @@ export function frapperDefenses(ctx: Ctx): number | null {
   // Bouclier de la cible à l'instant présent, estimé d'après le rapport (recharge comprise).
   const bouclierEstime = (r: Rapport): number => {
     const b = r.bouclierNucleaire ?? { valeur: 0, max: 0 };
-    return Math.min(b.max, b.valeur + (b.max * FRAPPES.rechargeParHeure * m.config.vitesseEco * (m.t - r.t)) / 3600);
+    return Math.min(b.max, b.valeur + (b.max * FRAPPES.rechargeParHeure * rythmeEco(m.config) * (m.t - r.t)) / 3600);
   };
   // Effet d'une salve (dégâts ou emplacements détruits), avant ou après le bouclier.
   const effet = (ms: Missiles): number => entrees(ms).reduce((s, [id, n]) => s + n * (MISSILES[id].degats + (MISSILES[id].destruction ?? 0)), 0);

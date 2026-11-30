@@ -6,17 +6,17 @@ import { inactifVisible, pointsApprox, pointsMilitaires } from '../classement.ts
 import { bonusDeReliques, reliquesDe } from '../economie.ts';
 import { distance, dureeVol, vitesseFlotte } from '../galaxie.ts';
 import { cleCoord, cleSysteme, maxFlottes } from '../monde.ts';
-import { HEURE, JOUR } from '../temps.ts';
+import { HEURE, JOUR, rythmeFlotte } from '../temps.ts';
 import { reliquesSur } from '../reliques.ts';
 import { rancune } from './memoire.ts';
 import { IA, actif } from './reglages.ts';
-import { type Ctx, flotteDeCombat, meilleurePlanete, pointsDe, protege } from './contexte.ts';
+import { type Ctx, forceDeRaid, meilleurePlanete, pointsDe, protege } from './contexte.ts';
 import { productionEstimee } from './corruption.ts';
 import type { Coord, Ferme, Joueur, Monde, Planete, Rapport, Rival, Vaisseaux } from '../types.ts';
 
 /** Sondes envoyées sur chaque cible : plus il est compétent, plus il veut de détail. */
 function sondesParCible(ctx: Ctx): number {
-  return 2 + Math.round(ctx.traits.militaire * 3) + (ctx.profil.corruption?.sondesEnPlus ?? 0);
+  return 2 + Math.round(ctx.traits.militaire * 3) + (ctx.profil.corruption?.sondesEnPlus ?? ctx.profil.conquete?.sondesEnPlus ?? 0);
 }
 
 /**
@@ -28,7 +28,7 @@ export function vitessePourArriverApres(ctx: Ctx, origine: Planete, cible: Coord
   const dist = distance(origine.coord, cible);
   const v = vitesseFlotte(envoi, ctx.j);
   for (let k = 10; k >= 1; k--) {
-    if (ctx.m.t + dureeVol(dist, v, k / 10, ctx.m.config.vitesseFlotte) >= pasAvant) return k / 10;
+    if (ctx.m.t + dureeVol(dist, v, k / 10, rythmeFlotte(ctx.m.config)) >= pasAvant) return k / 10;
   }
   return null;
 }
@@ -45,7 +45,7 @@ export function sonder(ctx: Ctx, cible: Planete, pasAvant: number, pasApres = In
   if ((origine.vaisseaux.sonde ?? 0) + (origine.abri.sonde ?? 0) < n) return null;
   const pct = vitessePourArriverApres(ctx, origine, cible.coord, { sonde: n }, pasAvant);
   if (pct === null) return null;
-  if (m.t + dureeVol(distance(origine.coord, cible.coord), vitesseFlotte({ sonde: n }, j), pct, m.config.vitesseFlotte) > pasApres) return null;
+  if (m.t + dureeVol(distance(origine.coord, cible.coord), vitesseFlotte({ sonde: n }, j), pct, rythmeFlotte(m.config)) > pasApres) return null;
   const r = envoyerFlotte(m, j.id, origine.id, cible.coord, 'espionnage', { sonde: n }, res(), pct);
   if (r.ok) ctx.sondees.add(cible.id);
   return r.ok && r.id !== undefined ? (m.flottes.get(r.id)?.arrivee ?? null) : null;
@@ -90,12 +90,14 @@ export function objectifEnCours(ctx: Ctx): Planete | null {
   const o = bot.objectif;
   if (!o) return null;
   const cible = m.planetes[o.planete];
+  // Le chasseur de reliques garde toujours en tête la relique qu'il ne peut pas encore prendre.
+  const enService = actif(m, j, 'objectif') || (ctx.profil.reliques !== undefined && cible !== undefined && reliquesSur(m, cible).length > 0);
   const tient =
-    actif(m, j, 'objectif') &&
+    enService &&
     cible !== undefined &&
     !cible.detruite &&
     cible.proprietaire === o.proprietaire &&
-    m.t - o.depuis < IA.objectifDuree &&
+    m.t - o.depuis < (ctx.profil.reliques && cible !== undefined && reliquesSur(m, cible).length > 0 ? ctx.profil.reliques.dureeObjectif : IA.objectifDuree) &&
     !protege(ctx, m.joueurs[cible.proprietaire]);
   if (!tient) bot.objectif = null;
   return tient ? cible : null;
@@ -133,7 +135,7 @@ export function espionner(ctx: Ctx, reperage = true): number | null {
   // Son objectif : dès que sa flotte atteint la force voulue, il retourne voir ; sinon de loin en loin.
   const objectif = objectifEnCours(ctx);
   if (objectif && bot.objectif && !vues.has(objectif.id) && !frais(objectif)) {
-    const force = puissance(j, flotteDeCombat(ctx.origineRaids.vaisseaux));
+    const force = puissance(j, forceDeRaid(ctx.origineRaids.vaisseaux, ctx.profil.arcanes !== undefined));
     if (m.t - bot.objectif.sonde >= (force >= bot.objectif.requis ? IA.rapportFrais : IA.objectifResondage)) {
       vues.add(objectif.id);
       candidats.push({ cible: objectif, score: Infinity, objectif: true });
@@ -226,7 +228,8 @@ export function reliquesEnVue(ctx: Ctx): Planete[] {
     const id = m.reliques[r];
     if (id === null) continue;
     const p = m.planetes[id];
-    if (!p.detruite && p.proprietaire !== j.id && p.coord.g === g && Math.abs(p.coord.s - s) <= IA.rayonRelique) vues.add(p);
+    const aPortee = ctx.profil.reliques?.toutesGalaxies || (p.coord.g === g && Math.abs(p.coord.s - s) <= IA.rayonRelique);
+    if (!p.detruite && p.proprietaire !== j.id && aPortee) vues.add(p);
   }
   return [...vues];
 }
@@ -251,7 +254,7 @@ export function valeurReliques(ctx: Ctx, cible: Planete): number {
     // Production sans les reliques qu'il a déjà, puis le surcroît.
     v += (ajout * debit * JOUR * VALEUR[r]) / (1 + (avant[r] ?? 0));
   }
-  return Math.max(IA.reliqueMin * ctx.seuilRaid * sur.length, v * IA.attraitRelique);
+  return Math.max(IA.reliqueMin * ctx.seuilRaid * sur.length, v * IA.attraitRelique) * (ctx.profil.reliques?.attrait ?? 1);
 }
 
 /**
@@ -267,13 +270,16 @@ export function viserReliques(ctx: Ctx): void {
   const cibles = reliquesEnVue(ctx);
   if (cibles.length === 0) return;
   const base = ctx.origineRaids;
-  const force = puissance(j, flotteDeCombat(base.vaisseaux));
+  const force = puissance(j, forceDeRaid(base.vaisseaux, ctx.profil.arcanes !== undefined));
   const mesPoints = pointsMilitaires(m, j);
+  const chasse = ctx.profil.reliques;
+  // La plus proche : en systèmes dans sa galaxie ; pour le chasseur, qui va partout, en distance de vol.
+  const eloignement = (p: Planete): number => (chasse ? distance(base.coord, p.coord) : Math.abs(p.coord.s - base.coord.s));
   let choix: Planete | null = null;
   for (const cible of cibles) {
     if (ctx.sondees.has(cible.id)) continue;
     // Le classement militaire est public : il compte ses flottes en vol, que l'on ne compte ici d'aucun côté.
-    if (pointsMilitaires(m, m.joueurs[cible.proprietaire]) > IA.ecartMilitaireRelique * mesPoints) continue;
+    if (pointsMilitaires(m, m.joueurs[cible.proprietaire]) > (chasse?.ecartMilitaire ?? IA.ecartMilitaireRelique) * mesPoints) continue;
     const connu = j.rapports.get(cible.id);
     if (connu && connu.proprietaire === cible.proprietaire) {
       const age = m.t - connu.t;
@@ -284,7 +290,7 @@ export function viserReliques(ctx: Ctx): void {
     }
     const cle = cleCoord(cible.coord);
     if (ctx.miennes.some((f) => !f.enRetour && cleCoord(f.cible) === cle)) continue; // sondes ou attaque déjà en route
-    if (!choix || Math.abs(cible.coord.s - base.coord.s) < Math.abs(choix.coord.s - base.coord.s)) choix = cible;
+    if (!choix || eloignement(cible) < eloignement(choix)) choix = cible;
   }
   if (choix && sonder(ctx, choix, m.t) !== null) m.stats.sondesReliques++;
 }

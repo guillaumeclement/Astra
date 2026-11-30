@@ -15,6 +15,7 @@ import { res } from './contenu.ts';
 import { zeroBatiments } from './economie.ts';
 import { dissoudreReseau, evacuerReseaux } from './espions.ts';
 import { cleCoord, cleSysteme } from './monde.ts';
+import { leverOccupation, leverOccupationsDe } from './occupation.ts';
 import { libererReliques } from './reliques.ts';
 import type { Joueur, Monde, Planete } from './types.ts';
 
@@ -22,6 +23,7 @@ export function supprimerJoueur(m: Monde, j: Joueur): void {
   if (j.supprime) return;
   // Ses réseaux d'abord (leur butin remonte encore vers ses planètes), puis ses flottes et ses ordres.
   for (const id of [...j.reseaux]) dissoudreReseau(m, m.reseaux.get(id)!);
+  leverOccupationsDe(m, j);
   for (const f of [...m.flottes.values()]) if (f.proprietaire === j.id) m.flottes.delete(f.id);
   j.flottesEnVol = 0;
   m.bourse.ordres = m.bourse.ordres.filter((o) => o.joueur !== j.id);
@@ -42,6 +44,7 @@ export function supprimerJoueur(m: Monde, j: Joueur): void {
 
 /** La planète disparaît, vidée : réseaux adverses renvoyés, rapports oubliés, position libérée. */
 export function detruirePlanete(m: Monde, p: Planete): void {
+  leverOccupation(m, p, true); // la garnison d'un occupant rentre chez lui
   evacuerReseaux(m, p);
   m.occupation.delete(cleCoord(p.coord));
   const cs = cleSysteme(p.coord.g, p.coord.s);

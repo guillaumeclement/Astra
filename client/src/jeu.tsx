@@ -21,6 +21,7 @@ export type Vue =
   | 'flottes'
   | 'envoi'
   | 'portail'
+  | 'interception'
   | 'simulateur'
   | 'bourse'
   | 'galaxie'
@@ -65,6 +66,9 @@ interface ContexteJeu {
   allerA: (v: Vue) => void;
   envoi: PresetEnvoi | null;
   ouvrirEnvoi: (p: PresetEnvoi) => void;
+  /** Flotte adverse visée par le formulaire d'interception. */
+  proie: number | null;
+  ouvrirInterception: (flotte: number) => void;
   simulation: PresetSimulation | null;
   ouvrirSimulateur: (p: PresetSimulation) => void;
   /** Cible proposée au formulaire de corruption (depuis la galaxie). */
@@ -135,6 +139,7 @@ export function FournisseurJeu({ children }: { children: ReactNode }) {
   const [planeteId, setPlaneteId] = useState<number | null>(null);
   const [vue, setVue] = useState<Vue>('apercu');
   const [envoi, setEnvoi] = useState<PresetEnvoi | null>(null);
+  const [proie, setProie] = useState<number | null>(null);
   const [simulation, setSimulation] = useState<PresetSimulation | null>(null);
   const [cibleCorruption, setCibleCorruption] = useState<Coord | null>(null);
   const [systeme, setSysteme] = useState<{ g: number; s: number } | null>(null);
@@ -282,6 +287,11 @@ export function FournisseurJeu({ children }: { children: ReactNode }) {
         setEnvoi(p);
         setVue('envoi');
       },
+      proie,
+      ouvrirInterception: (flotte) => {
+        setProie(flotte);
+        setVue('interception');
+      },
       simulation,
       ouvrirSimulateur: (p) => {
         setSimulation(p);
@@ -312,7 +322,7 @@ export function FournisseurJeu({ children }: { children: ReactNode }) {
       toasts,
       notifier,
     };
-  }, [etat, carte, connecte, tJeu, planeteId, vue, allerA, envoi, simulation, cibleCorruption, systeme, galaxieAffichee, occupant, debrisEn, commande, avance, avancerTemps, recharger, rechargerCarte, toasts, notifier]);
+  }, [etat, carte, connecte, tJeu, planeteId, vue, allerA, envoi, proie, simulation, cibleCorruption, systeme, galaxieAffichee, occupant, debrisEn, commande, avance, avancerTemps, recharger, rechargerCarte, toasts, notifier]);
 
   if (!valeur) {
     return (

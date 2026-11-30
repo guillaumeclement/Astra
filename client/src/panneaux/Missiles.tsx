@@ -17,6 +17,7 @@ import {
   prerequisOk,
   type Coord,
   type IdMissile,
+  rythmeEco,
 } from '@moteur';
 import { Cout, Vide } from '../composants.tsx';
 import { duree, nombre } from '../format.ts';
@@ -31,7 +32,7 @@ export function SectionMissiles() {
   const t = useHorloge();
   const stock = stockA(etat, planete, t);
   const max = bouclierNucleaireMax(planete);
-  const bouclier = bouclierNucleaireA(planete, t, etat.config.vitesseEco);
+  const bouclier = bouclierNucleaireA(planete, t, rythmeEco(etat.config));
   const places = placesSilo(planete);
   const occupees = placesOccupees(planete);
 
@@ -48,7 +49,7 @@ export function SectionMissiles() {
             {nombre(bouclier)} / {nombre(max)}
           </strong>{' '}
           · {planete.batiments.generateurBouclier} générateur{planete.batiments.generateurBouclier > 1 ? 's' : ''} · recharge{' '}
-          {Math.round(FRAPPES.rechargeParHeure * 100 * etat.config.vitesseEco)} %/h
+          {Math.round(FRAPPES.rechargeParHeure * 100 * rythmeEco(etat.config))} %/h
           <br />
           Il arrête les missiles un par un, les plus légers d'abord : chacun lui coûte sa pénétration.
         </p>

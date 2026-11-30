@@ -1,4 +1,5 @@
 /** Jugement des bots : essais par moitié, traits, mémoire, composition adaptative, combats simulés, rivaux, objectif. */
+import { RYTHME_1 } from './rythme.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AGENTS, DEFENSES, MISSILES, VAISSEAUX, res, type IdVaisseau } from '../src/contenu.ts';
@@ -22,7 +23,7 @@ import type { Joueur, Monde, Planete, Vaisseaux } from '../src/types.ts';
 for (const c of Object.keys(IA.comportements) as Comportement[]) IA.comportements[c] = true;
 
 function mondeVide(): Monde {
-  return creerUnivers({ nbBots: 0, avecJoueur: true, graine: 3 });
+  return creerUnivers({ ...RYTHME_1, nbBots: 0, avecJoueur: true, graine: 3 });
 }
 
 /** Un bot installé à cinq systèmes de la planète du joueur (n° 0), tous deux hors de la protection des débutants. */
@@ -80,7 +81,7 @@ function sans<T>(comportement: Comportement, f: () => T): T {
 }
 
 test('les points se calculent sans rien allouer, et valent exactement la somme des coûts des unités', () => {
-  const m = creerUnivers({ nbBots: 30, graine: 5, avecJoueur: false, vitesseEco: 8, vitesseFlotte: 8 });
+  const m = creerUnivers({ nbBots: 30, graine: 5, avecJoueur: false, vitesseEco: 1, vitesseFlotte: 2 });
   avancerJusqua(m, 5 * JOUR);
   let unites = 0;
   for (const j of m.joueurs) {
@@ -101,7 +102,7 @@ test('les points se calculent sans rien allouer, et valent exactement la somme d
 });
 
 test('essai : le comportement essayé n’est donné qu’aux bots de numéro impair, quel que soit son réglage', () => {
-  const m = creerUnivers({ nbBots: 4, graine: 5, avecJoueur: false, essai: 'simulation' });
+  const m = creerUnivers({ ...RYTHME_1, nbBots: 4, graine: 5, avecJoueur: false, essai: 'simulation' });
   assert.deepEqual(
     m.joueurs.map((j) => actif(m, j, 'simulation')),
     [false, true, false, true],
@@ -352,23 +353,26 @@ test('un univers entier tourne avec tous les comportements, puis sans aucun', ()
   const reglageDeDepart = { ...IA.comportements };
   for (const c of Object.keys(IA.comportements) as Comportement[]) IA.comportements[c] = true;
   const partie = () => {
-    const m = creerUnivers({ nbBots: 60, graine: 9, avecJoueur: false, vitesseEco: 8, vitesseFlotte: 8, galaxies: 1, systemes: 60 });
+    const m = creerUnivers({ nbBots: 60, graine: 9, avecJoueur: false, vitesseEco: 1, vitesseFlotte: 2, galaxies: 1, systemes: 60 });
     avancerJusqua(m, 12 * JOUR);
-    return m.stats;
+    return m;
   };
-  const avec = partie();
+  const avec = partie().stats;
   Object.assign(IA.comportements, reglageDeDepart);
   assert.ok(avec.combats > 0 && avec.simulations > 0);
   const comportements = Object.keys(IA.comportements) as Comportement[];
   const reglage = { ...IA.comportements };
   for (const c of comportements) IA.comportements[c] = false;
   try {
-    const sansRien = partie();
+    const monde = partie();
+    const sansRien = monde.stats;
     assert.deepEqual(
-      [sansRien.simulations, sansRien.raidsEcartes, sansRien.raidsOses, sansRien.sondesRivaux, sansRien.objectifs],
-      [0, 0, 0, 0, 0],
+      [sansRien.simulations, sansRien.raidsEcartes, sansRien.raidsOses, sansRien.sondesRivaux],
+      [0, 0, 0, 0],
       'coupés, les nouveaux comportements ne laissent aucune trace',
     );
+    // L'objectif reste en service pour les chasseurs de reliques : c'est leur profil, pas un comportement.
+    assert.ok(monde.joueurs.every((j) => !j.bot?.objectif || j.bot.profil === 'chasseur'), 'seuls les chasseurs de reliques gardent un objectif');
   } finally {
     Object.assign(IA.comportements, reglage);
   }

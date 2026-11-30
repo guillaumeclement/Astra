@@ -6,7 +6,7 @@ import { creerUnivers } from '../src/univers.ts';
 import { JOUR } from '../src/temps.ts';
 import type { Monde } from '../src/types.ts';
 
-const OPTIONS = { nbBots: 200, graine: 11, avecJoueur: true, etalementArriveesJours: 1, vitesseEco: 4, vitesseFlotte: 4 };
+const OPTIONS = { nbBots: 200, graine: 11, avecJoueur: true, etalementArriveesJours: 1, vitesseEco: 0.5, vitesseFlotte: 1 };
 
 const etat = (m: Monde): string => JSON.stringify(versDonnees(m));
 
@@ -421,5 +421,55 @@ test('une sauvegarde de version 29 reçoit le portail au niveau 0, jamais utilis
   assert.deepEqual([migre.stats.sautsPortail, migre.stats.valeurPortail], [0, 0]);
   assert.ok(migre.planetes.every((p) => p.batiments.portail === 0 && p.portailPret === 0));
   assert.ok(migre.joueurs.every((j) => [...j.rapports.values()].every((r) => !r.batiments || r.batiments.portail === 0)));
+  avancerJusqua(migre, 3 * JOUR); // la partie continue normalement
+});
+
+test('une sauvegarde de version 30 reçoit les compteurs de l’interception à zéro', () => {
+  const m = creerUnivers({ ...OPTIONS, nbBots: 20 });
+  avancerJusqua(m, 2 * JOUR);
+  const s = JSON.parse(serialiser(m, 0));
+  s.version = 30;
+  for (const k of ['interceptions', 'interceptionsGagnees', 'interceptionsManquees', 'butinInterception']) delete s.monde.stats[k];
+  for (const f of s.monde.flottes) delete f.repereePar;
+  const migre = deserialiser(JSON.stringify(s)).monde;
+  assert.deepEqual([migre.stats.interceptions, migre.stats.interceptionsGagnees, migre.stats.interceptionsManquees, migre.stats.butinInterception], [0, 0, 0, 0]);
+  avancerJusqua(migre, 3 * JOUR); // la partie continue normalement
+});
+
+test('une sauvegarde de version 31 reçoit la capture : aucune occupation, personne d’immunisé, compteurs à zéro', () => {
+  const m = creerUnivers({ ...OPTIONS, nbBots: 20 });
+  avancerJusqua(m, 2 * JOUR);
+  const s = JSON.parse(serialiser(m, 0));
+  s.version = 31;
+  for (const k of ['invasions', 'occupations', 'liberations', 'captures']) delete s.monde.stats[k];
+  for (const p of s.monde.planetes) {
+    delete p.occupation;
+    delete p.garnison;
+  }
+  for (const j of s.monde.joueurs) {
+    delete j.occupations;
+    delete j.immuniteCapture;
+  }
+  const migre = deserialiser(JSON.stringify(s)).monde;
+  assert.deepEqual([migre.stats.invasions, migre.stats.occupations, migre.stats.liberations, migre.stats.captures], [0, 0, 0, 0]);
+  assert.ok(migre.planetes.every((p) => p.occupation === null && Object.keys(p.garnison).length === 0));
+  assert.ok(migre.joueurs.every((j) => j.occupations.length === 0 && j.immuniteCapture === 0));
+  avancerJusqua(migre, 3 * JOUR); // la partie continue normalement
+});
+
+test('une sauvegarde de version 32 garde son allure : ses vitesses passent dans la nouvelle échelle (économie ÷ 8, flottes ÷ 4)', () => {
+  const m = creerUnivers({ ...OPTIONS, nbBots: 20, vitesseEco: 1, vitesseFlotte: 2 });
+  avancerJusqua(m, 2 * JOUR);
+  const s = JSON.parse(serialiser(m, 0));
+  s.version = 32;
+  s.monde.config.vitesseEco = 8;
+  s.monde.config.vitesseFlotte = 8;
+  const migre = deserialiser(JSON.stringify(s)).monde;
+  assert.deepEqual([migre.config.vitesseEco, migre.config.vitesseFlotte], [1, 2]);
+  assert.deepEqual(
+    migre.planetes.map((p) => p.prodParSec),
+    m.planetes.map((p) => p.prodParSec),
+    'la production ne change pas',
+  );
   avancerJusqua(migre, 3 * JOUR); // la partie continue normalement
 });

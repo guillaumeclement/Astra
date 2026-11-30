@@ -48,6 +48,7 @@ import {
   gisementRequis,
   mettreAJour,
   multiplier,
+  nbUnites,
   payer,
   peutPayer,
   placesOccupees,
@@ -62,26 +63,30 @@ import {
 import { protegeDe } from './classement.ts';
 import { dureeInfiltration, programmerPaie, quitterCible } from './espions.ts';
 import { consommation, distance, dureeVol, vitesseFlotte } from './galaxie.ts';
+import { sortie } from './flottes.ts';
+import { allurePour, interceptable, pointDArrivee, rendezVous, voitFlotte } from './interception.ts';
+import { refusInvasion, troupesDe } from './occupation.ts';
 import { cleCoord, coordValide, maxFlottes, planeteEn, planifier } from './monde.ts';
 import { reliquesSur } from './reliques.ts';
 import { detruirePlanete } from './suppression.ts';
-import { HEURE } from './temps.ts';
+import { HEURE, rythmeFlotte } from './temps.ts';
 import type { Coord, Flotte, Joueur, Missiles, Mission, Monde, Planete, Reseau, Vaisseaux } from './types.ts';
 
 export type Resultat = { ok: true; id?: number } | { ok: false; raison: string };
 
 const OK: Resultat = { ok: true };
 
-export const MISSIONS: readonly Mission[] = ['transport', 'stationnement', 'espionnage', 'attaque', 'colonisation', 'recyclage'];
+export const MISSIONS: readonly Mission[] = ['transport', 'stationnement', 'espionnage', 'attaque', 'colonisation', 'recyclage', 'invasion'];
 
 function echec(raison: string): Resultat {
   return { ok: false, raison };
 }
 
-function planeteDe(m: Monde, joueurId: number, planeteId: number): Planete | null {
+function planeteDe(m: Monde, joueurId: number, planeteId: number, memeOccupee = false): Planete | null {
   const p = m.planetes[planeteId];
   // Une planète disparue (abandonnée, ou joueur retiré) garde son propriétaire : elle ne compte plus.
-  return p && !p.detruite && p.proprietaire === joueurId ? p : null;
+  // Sur une planète occupée, son propriétaire ne donne plus d'ordres (voir occupation.ts), sauf ceux qui passent `memeOccupee`.
+  return p && !p.detruite && p.proprietaire === joueurId && (memeOccupee || !p.occupation) ? p : null;
 }
 
 /** Constructions par planète, celle en cours comprise. */
@@ -195,7 +200,7 @@ function programmerReprise(m: Monde, p: Planete, cout: Res): void {
  * clic et l'exécution.
  */
 export function annulerBatiment(m: Monde, joueurId: number, planeteId: number, id: IdBatiment, index?: number): Resultat {
-  const p = planeteDe(m, joueurId, planeteId);
+  const p = planeteDe(m, joueurId, planeteId, true);
   if (!p) return echec('planète invalide');
   if (index === undefined) {
     const c = p.construction;
@@ -309,7 +314,7 @@ export function annulerRecherche(m: Monde, joueurId: number, id: IdRecherche, in
   }
   const r = j.recherche;
   if (!r || r.id !== id) return echec('cette recherche est terminée');
-  const p = planeteDe(m, joueurId, r.planete);
+  const p = planeteDe(m, joueurId, r.planete, true);
   if (p) {
     mettreAJour(p, m.t);
     crediter(p.stock, coutNiveau(RECHERCHES[r.id], r.niveau));
@@ -492,9 +497,13 @@ export function envoyerFlotte(
   if (cleCoord(cible) === cleCoord(p.coord) && mission !== 'recyclage') return echec('la cible est la planète de départ');
   if (j.flottesEnVol >= maxFlottes(j)) return echec('aucun créneau de flotte libre');
   if (!(vitessePct >= 0.1 && vitessePct <= 1)) return echec('vitesse invalide');
-  if (mission === 'attaque' || mission === 'espionnage') {
+  if (mission === 'attaque' || mission === 'espionnage' || mission === 'invasion') {
     const visee = planeteEn(m, cible);
     if (visee && visee.proprietaire !== joueurId && protegeDe(m, j, m.joueurs[visee.proprietaire])) return echec('ce joueur est sous protection des débutants');
+    if (mission === 'invasion') {
+      const refus = visee ? refusInvasion(m, j, visee) : 'cible invalide';
+      if (refus) return echec(refus);
+    }
   }
 
   mettreAJour(p, m.t);
@@ -509,6 +518,7 @@ export function envoyerFlotte(
   if (mission === 'espionnage' && !envoi.sonde) return echec('il faut des sondes');
   if (mission === 'colonisation' && !envoi.colonisateur) return echec('il faut un colonisateur');
   if (mission === 'recyclage' && !envoi.recycleur) return echec('il faut des recycleurs');
+  if (mission === 'invasion' && nbUnites(troupesDe(envoi)) === 0) return echec('il faut des troupes au sol');
   // Les troupes et unités magiques ne volent pas seules : elles embarquent dans les soutes.
   if (entrees(envoi).every(([id]) => VAISSEAUX[id].terrestre)) return echec('les troupes doivent être transportées par des vaisseaux');
   if (encombrement(envoi) > capaciteCargo(envoi, j.recherches.soutes)) return echec('pas assez de place dans les soutes pour les troupes');
@@ -520,11 +530,11 @@ export function envoyerFlotte(
   if (total(charge) > capaciteLibre(envoi, j.recherches.soutes)) return echec('cargaison trop lourde');
 
   const dist = distance(p.coord, cible);
-  const duree = dureeVol(dist, vitesseFlotte(envoi, j), vitessePct, m.config.vitesseFlotte);
+  const duree = dureeVol(dist, vitesseFlotte(envoi, j), vitessePct, rythmeFlotte(m.config));
   const carburant = consommation(envoi, dist, vitessePct);
   let uranium = 0;
   if (munitions) {
-    if (mission !== 'attaque') return echec('les munitions ne servent qu’en attaque');
+    if (mission !== 'attaque' && mission !== 'invasion') return echec('les munitions ne servent qu’en attaque');
     if (j.recherches.armement < URANIUM.armementMunitions) return echec(`les munitions à l'uranium demandent Armement ${URANIUM.armementMunitions}`);
     uranium = uraniumMunitions(envoi);
   }
@@ -572,11 +582,88 @@ export function rappelerFlotte(m: Monde, joueurId: number, flotteId: number): Re
 }
 
 /**
+ * Envoie une flotte intercepter une flotte adverse que le joueur voit (voir interception.ts). Elle la
+ * rejoint à son point d'arrivée, juste avant qu'elle se pose : il faut pouvoir y être à temps, à pleine
+ * vitesse ; sinon l'ordre est refusé. Elle règle son allure sur le rendez-vous et paie le carburant de
+ * cette allure. Pas de cargaison : les soutes servent à ce qu'elle prendra.
+ */
+export function intercepter(m: Monde, joueurId: number, origineId: number, flotteId: number, vaisseaux: Vaisseaux): Resultat {
+  const p = planeteDe(m, joueurId, origineId);
+  if (!p) return echec('planète invalide');
+  const j = m.joueurs[joueurId];
+  const proie = m.flottes.get(flotteId);
+  // Une flotte qu'il ne voit pas n'existe pas pour lui.
+  if (!proie || proie.proprietaire === joueurId || !voitFlotte(m, j, proie)) return echec('flotte introuvable');
+  if (!interceptable(proie)) return echec("cette flotte ne s'intercepte pas");
+  if (protegeDe(m, j, m.joueurs[proie.proprietaire])) return echec('ce joueur est sous protection des débutants');
+  if (j.flottesEnVol >= maxFlottes(j)) return echec('aucun créneau de flotte libre');
+
+  mettreAJour(p, m.t);
+  const envoi: Vaisseaux = {};
+  for (const [id, n] of entrees(vaisseaux)) {
+    const dispo = (p.abri[id] ?? 0) + (p.vaisseaux[id] ?? 0);
+    if (!Object.hasOwn(VAISSEAUX, id) || !Number.isSafeInteger(n) || n <= 0 || dispo < n) return echec('vaisseaux indisponibles');
+    envoi[id] = n;
+  }
+  if (Object.keys(envoi).length === 0) return echec('flotte vide');
+  if (entrees(envoi).every(([id]) => VAISSEAUX[id].terrestre)) return echec('les troupes doivent être transportées par des vaisseaux');
+  if (encombrement(envoi) > capaciteCargo(envoi, j.recherches.soutes)) return echec('pas assez de place dans les soutes pour les troupes');
+
+  const lieu = pointDArrivee(m, proie);
+  const dist = distance(p.coord, lieu);
+  const vitesse = vitesseFlotte(envoi, j);
+  const duree = rendezVous(proie) - m.t;
+  if (dureeVol(dist, vitesse, 1, rythmeFlotte(m.config)) > duree) return echec('trop loin pour arriver à temps');
+  const carburant = consommation(envoi, dist, allurePour(dist, vitesse, duree, rythmeFlotte(m.config)));
+  const aPayer = res(0, 0, carburant);
+  if (!peutPayer(disponible(m, p), aPayer)) return echec('ressources insuffisantes');
+
+  for (const [id, n] of entrees(envoi)) {
+    const depuisAbri = Math.min(n, p.abri[id] ?? 0);
+    ajouterUnites(p.abri, { [id]: depuisAbri }, -1);
+    ajouterUnites(p.vaisseaux, { [id]: n - depuisAbri }, -1);
+  }
+  payer(m, p, aPayer);
+  const f: Flotte = {
+    id: m.prochainIdFlotte++,
+    proprietaire: j.id,
+    mission: 'interception',
+    origine: p.id,
+    cible: { ...lieu },
+    vaisseaux: envoi,
+    cargaison: res(),
+    proie: proie.id,
+    depart: m.t,
+    arrivee: m.t + duree,
+    retour: 0,
+    enRetour: false,
+  };
+  m.flottes.set(f.id, f);
+  j.flottesEnVol++;
+  m.stats.flottes++;
+  planifier(m, { t: f.arrivee, type: 'arriveeFlotte', flotte: f.id });
+  return { ok: true, id: f.id };
+}
+
+/**
+ * Sortie : sur une planète occupée, toutes les unités du joueur restées sur place attaquent la garnison de
+ * l'occupant (voir occupation.ts). Victorieuse, elle brise l'occupation.
+ */
+export function sortir(m: Monde, joueurId: number, planeteId: number): Resultat {
+  const p = planeteDe(m, joueurId, planeteId, true);
+  if (!p) return echec('planète invalide');
+  if (!p.occupation) return echec("cette planète n'est pas occupée");
+  if (nbUnites(p.vaisseaux) + nbUnites(p.abri) === 0) return echec('aucune unité sur place');
+  sortie(m, p);
+  return OK;
+}
+
+/**
  * Met à l'abri (hangar, bunker) ou remet en position des unités d'une planète.
  * À l'abri, elles sont intouchables mais ne défendent pas.
  */
 export function abriter(m: Monde, joueurId: number, planeteId: number, unites: Vaisseaux, versAbri: boolean): Resultat {
-  const p = planeteDe(m, joueurId, planeteId);
+  const p = planeteDe(m, joueurId, planeteId, true);
   if (!p) return echec('planète invalide');
   mettreAJour(p, m.t);
   const source = versAbri ? p.vaisseaux : p.abri;
@@ -593,18 +680,18 @@ export function abriter(m: Monde, joueurId: number, planeteId: number, unites: V
 
 /** Où vont les unités qui arrivent sur la planète (production, retour de flotte) : à l'abri ou en position. */
 export function definirAbriParDefaut(m: Monde, joueurId: number, planeteId: number, valeur: boolean): Resultat {
-  const p = planeteDe(m, joueurId, planeteId);
+  const p = planeteDe(m, joueurId, planeteId, true);
   if (!p) return echec('planète invalide');
   mettreAJour(p, m.t); // les unités déjà sorties arrivent selon l'ancien réglage
   p.abriParDefaut = valeur === true;
   return OK;
 }
 
-/** Une attaque adverse est en route vers cette planète (les sondes et les missiles ne comptent pas). */
+/** Une attaque ou une invasion adverse est en route vers cette planète (les sondes et les missiles ne comptent pas). */
 export function attaqueEnApproche(m: Monde, p: Planete): boolean {
   const cle = cleCoord(p.coord);
   for (const f of m.flottes.values()) {
-    if (f.mission === 'attaque' && !f.enRetour && f.proprietaire !== p.proprietaire && cleCoord(f.cible) === cle) return true;
+    if ((f.mission === 'attaque' || f.mission === 'invasion') && !f.enRetour && f.proprietaire !== p.proprietaire && cleCoord(f.cible) === cle) return true;
   }
   return false;
 }
@@ -655,8 +742,8 @@ export function sauterPortail(m: Monde, joueurId: number, origineId: number, des
   payer(m, p, aPayer);
   ajouterUnites(d.abriParDefaut ? d.abri : d.vaisseaux, envoi);
   crediter(d.stock, charge);
-  p.portailPret = m.t + rechargePortail(p.batiments.portail, m.config.vitesseFlotte);
-  d.portailPret = m.t + rechargePortail(d.batiments.portail, m.config.vitesseFlotte);
+  p.portailPret = m.t + rechargePortail(p.batiments.portail, rythmeFlotte(m.config));
+  d.portailPret = m.t + rechargePortail(d.batiments.portail, rythmeFlotte(m.config));
   m.stats.sautsPortail++;
   m.stats.valeurPortail += deplace;
   return OK;
@@ -691,7 +778,7 @@ export function lancerMissiles(m: Monde, joueurId: number, origineId: number, ci
   }
   if (Object.keys(salve).length === 0) return echec('aucun missile');
   ajouterUnites(p.missiles, salve, -1);
-  const duree = (FRAPPES.dureeBase + FRAPPES.dureeParSysteme * systemes) / m.config.vitesseFlotte;
+  const duree = (FRAPPES.dureeBase + FRAPPES.dureeParSysteme * systemes) / rythmeFlotte(m.config);
   const f: Flotte = {
     id: m.prochainIdFlotte++,
     proprietaire: j.id,

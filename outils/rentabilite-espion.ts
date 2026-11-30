@@ -4,11 +4,11 @@ import { deserialiser } from '../moteur/src/sauvegarde.ts';
 import { coutNiveau, debitActuel, mettreAJour, prodProducteur, valeur } from '../moteur/src/economie.ts';
 import { AGENTS, BATIMENTS, ESPIONS, PILLABLES, VALEUR } from '../moteur/src/contenu.ts';
 import { tauxParEspion, espionsPourPlafond } from '../moteur/src/espions.ts';
-import { JOUR } from '../moteur/src/temps.ts';
+import { JOUR, rythmeEco } from '../moteur/src/temps.ts';
 
 const { monde: m } = deserialiser(readFileSync(process.argv[2], 'utf8'));
 for (const p of m.planetes) mettreAJour(p, m.t);
-const v = m.config.vitesseEco;
+const v = rythmeEco(m.config);
 const med = (x: number[]) => [...x].sort((a, b) => a - b)[Math.floor(x.length / 2)] ?? 0;
 const volable = (p: (typeof m.planetes)[number]) => PILLABLES.reduce((s, r) => s + Math.max(0, debitActuel(p)[r]) * VALEUR[r], 0) * 3600;
 const actives = m.planetes.filter((p) => m.joueurs[p.proprietaire].bot && !m.joueurs[p.proprietaire].bot!.inactif);

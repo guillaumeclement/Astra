@@ -3,7 +3,7 @@
  * affiche son évolution (activité, classement, profils, performances).
  * C'est l'outil d'équilibrage : modifier contenu.ts ou profils.ts, puis relancer.
  *
- *   node src/headless.ts --bots 1000 --jours 30 --graine 1 --sauver partie.json   (vitesse ×8 par défaut)
+ *   node src/headless.ts --bots 1000 --jours 30 --graine 1 --sauver partie.json   (économie ×1 et flottes ×1 par défaut)
  *   node src/headless.ts --charger partie.json --rattraper      (rattrape le temps réel écoulé)
  *   node src/headless.ts --charger partie.json --jours 10       (continue 10 jours de plus)
  */
@@ -26,8 +26,9 @@ const { values: o } = parseArgs({
     bots: { type: 'string', default: '2000' },
     jours: { type: 'string' },
     graine: { type: 'string', default: '1' },
-    // ×8 : la vitesse de référence pour les essais d'équilibrage.
-    vitesse: { type: 'string', default: '8' },
+    // Économie et flottes se règlent à part ; ×1 et ×1 : la référence des essais d'équilibrage.
+    'vitesse-eco': { type: 'string', default: '1' },
+    'vitesse-flottes': { type: 'string', default: '1' },
     galaxies: { type: 'string', default: '8' },
     systemes: { type: 'string', default: '250' },
     pas: { type: 'string', default: '5' },
@@ -79,12 +80,11 @@ if (o.charger) {
     console.log(`Rattrapage : ${((m.t - avant) / HEURE).toFixed(1)} h de jeu en ${(performance.now() - debut).toFixed(0)} ms`);
   }
 } else {
-  const vitesse = Number(o.vitesse);
   m = creerUnivers({
     nbBots: Number(o.bots),
     graine: Number(o.graine),
-    vitesseEco: vitesse,
-    vitesseFlotte: vitesse,
+    vitesseEco: Number(o['vitesse-eco']),
+    vitesseFlotte: Number(o['vitesse-flottes']),
     galaxies: Number(o.galaxies),
     systemes: Number(o.systemes),
     avecJoueur: o.joueur,
@@ -95,7 +95,7 @@ if (o.charger) {
 
 console.log(
   `${m.config.nbBots} bots · ${m.config.galaxies} galaxies × ${m.config.systemes} systèmes · ` +
-    `vitesse x${m.config.vitesseEco} · graine ${m.config.graine}\n`,
+    `économie ×${m.config.vitesseEco} · flottes ×${m.config.vitesseFlotte} · graine ${m.config.graine}\n`,
 );
 const L = [6, 9, 11, 11, 8, 9, 8, 9, 12];
 console.log(colonnes(['jour', 'calcul', 'événements', 'réflexions', 'combats', 'actifs', 'planètes', 'flottes', 'n°1 (pts)'], L));
@@ -222,7 +222,12 @@ console.log(
     `${nombre(s.raidsOses)} raids osés · ${nombre(s.defensesTenues)} planètes tenues · ${nombre(s.sondesRivaux)} sondes vers un rival · ` +
     `${nombre(s.objectifs)} objectifs (${nombre(s.objectifsAttaques)} attaqués)\n` +
     `           portail : ${nombre(m.planetes.filter((p) => !p.detruite && p.batiments.portail > 0).length)} planètes équipées · ` +
-    `${nombre(s.sautsPortail)} sauts · valeur déplacée ${nombre(s.valeurPortail)}`,
+    `${nombre(s.sautsPortail)} sauts · valeur déplacée ${nombre(s.valeurPortail)}
+` +
+    `           interception : ${nombre(s.interceptions)} combats (${nombre(s.interceptionsGagnees)} gagnés) · ${nombre(s.interceptionsManquees)} manquées · ` +
+    `cargaison prise ${nombre(s.butinInterception)}\n` +
+    `           capture : ${nombre(s.invasions)} invasions · ${nombre(s.occupations)} occupations · ${nombre(s.liberations)} brisées · ` +
+    `${nombre(s.captures)} colonies prises`,
 );
 if (jours > 0) {
   console.log(

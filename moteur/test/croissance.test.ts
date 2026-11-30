@@ -1,3 +1,4 @@
+import { RYTHME_1 } from './rythme.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { res } from '../src/contenu.ts';
@@ -10,7 +11,7 @@ import type { Joueur, Monde, Planete } from '../src/types.ts';
 
 /** Un mineur sérieux, mine de métal 20, laboratoire 10, de quoi tout payer. */
 function mineur(): { m: Monde; bot: Joueur; p: Planete } {
-  const m = creerUnivers({ nbBots: 0, avecJoueur: true, graine: 9 });
+  const m = creerUnivers({ ...RYTHME_1, nbBots: 0, avecJoueur: true, graine: 9 });
   const bot = creerBot(m, new Set());
   const p = installerPlanetePrincipale(m, bot)!;
   bot.bot!.profil = 'mineur';

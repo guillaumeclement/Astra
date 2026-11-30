@@ -17,6 +17,7 @@ import { Espionnage } from './panneaux/Espionnage.tsx';
 import { EnvoiFlotte, Flottes } from './panneaux/Flottes.tsx';
 import { Simulateur } from './panneaux/Simulateur.tsx';
 import { Messages } from './panneaux/Messages.tsx';
+import { Interception } from './panneaux/Interception.tsx';
 import { Portail } from './panneaux/Portail.tsx';
 import { SectionMissiles } from './panneaux/Missiles.tsx';
 import { Statistiques } from './panneaux/Statistiques.tsx';
@@ -77,6 +78,9 @@ export function App() {
       // Changer de planète de départ remet le formulaire à zéro.
       contenu = <Portail key={planete.id} />;
       break;
+    case 'interception':
+      contenu = <Interception key={planete.id} />;
+      break;
     case 'classement':
       contenu = <Classement />;
       break;
@@ -101,7 +105,7 @@ export function App() {
         <BarreHaute />
         <nav className="navigation" aria-label="Navigation principale">
           {NAVIGATION.map((n) => {
-            const actif = vue === n.vue || ((vue === 'envoi' || vue === 'simulateur' || vue === 'portail') && n.vue === 'flottes');
+            const actif = vue === n.vue || ((vue === 'envoi' || vue === 'simulateur' || vue === 'portail' || vue === 'interception') && n.vue === 'flottes');
             const badge = n.vue === 'messages' ? etat.joueur.messagesNonLus : n.vue === 'flottes' ? etat.menaces.length : 0;
             return (
               <button key={n.vue} className={`nav-bouton ${actif ? 'actif' : ''}`} aria-current={actif ? 'page' : undefined} onClick={() => ouvrir(n.vue)}>

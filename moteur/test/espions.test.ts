@@ -1,3 +1,4 @@
+import { RYTHME_1 } from './rythme.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ESPIONS, PILLABLES, res } from '../src/contenu.ts';
@@ -12,7 +13,7 @@ import type { Monde, Planete } from '../src/types.ts';
 
 /** Le joueur (espions, Espionnage 4) et une cible établie qui produit. */
 function scene(espions = 20): { m: Monde; p: Planete; q: Planete } {
-  const m = creerUnivers({ nbBots: 0, avecJoueur: true, graine: 3 });
+  const m = creerUnivers({ ...RYTHME_1, nbBots: 0, avecJoueur: true, graine: 3 });
   const j = m.joueurs[0];
   j.recherches.espionnage = 4;
   const p = m.planetes[0];

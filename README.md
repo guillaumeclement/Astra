@@ -19,7 +19,7 @@ Dans PowerShell, Windows bloque par défaut les scripts comme `npm`. Il suffit a
 
 - **Fermeture :** Ctrl+C dans le terminal arrête le serveur et sauvegarde la partie.
 - **Absences :** l'univers continue de vivre quand le serveur est éteint. Au redémarrage, le temps écoulé est rattrapé en quelques secondes, et les bots ont joué pendant ce temps.
-- **Avance rapide :** le bouton ⏩ en haut à droite fait vivre d'un coup à l'univers la durée choisie, en minutes ou en heures (une semaine au plus), comme si la partie avait commencé plus tôt. Les nuits des bots restent calées sur l'heure réelle. Le pourcentage remplace le bouton pendant le calcul, et les ordres sont refusés jusqu'à la fin. Avec 2 000 bots à ×8, comptez de quelques secondes par jour de jeu en tout début de partie à environ une minute par jour quelques jours plus tard.
+- **Avance rapide :** le bouton ⏩ en haut à droite fait vivre d'un coup à l'univers la durée choisie, en minutes ou en heures (une semaine au plus), comme si la partie avait commencé plus tôt. Les nuits des bots restent calées sur l'heure réelle. Le pourcentage remplace le bouton pendant le calcul, et les ordres sont refusés jusqu'à la fin. Avec 2 000 bots à la vitesse ×1, comptez de quelques secondes par jour de jeu en tout début de partie à environ une minute par jour quelques jours plus tard.
 - **Simulateur de combat :** bouton « Simuler » d'un rapport d'espionnage, ou « Simulateur » dans Flottes. Il préremplit la cible depuis le rapport et vos technologies, refait le calcul à chaque modification avec les règles d'une vraie attaque, et le bouton « Envoyer cette flotte » ouvre l'envoi avec la flotte choisie.
 - **Reliques :** sept reliques, une par ressource, donnent +25 % de production de leur ressource à toutes les planètes de leur détenteur (+50 % sur tout pour qui les a toutes). Gagner un combat sur la planète qui en porte une la prend. L'onglet « Reliques » du classement montre où elles sont.
 - **Sauvegarde :** la partie est enregistrée toutes les minutes dans `serveur/donnees/partie.json`.
@@ -27,13 +27,15 @@ Dans PowerShell, Windows bloque par défaut les scripts comme `npm`. Il suffit a
 ### Options de lancement
 
 ```sh
-npm run dev -- --nouvelle --vitesse 4 --bots 2000
+npm run dev -- --nouvelle --bots 2000
+npm run dev -- --vitesse-flottes 2        # change la vitesse des flottes de la partie en cours
 ```
 
 | Option | Effet | Défaut |
 |---|---|---|
 | `--nouvelle` | Crée un nouvel univers ; l'ancien est archivé, jamais écrasé | |
-| `--vitesse` | Vitesse de l'économie et des flottes | 4 |
+| `--vitesse-eco` | Vitesse de l'économie : production, durées de construction, de recherche et de formation. Sans `--nouvelle`, change celle de la partie en cours | 1 |
+| `--vitesse-flottes` | Vitesse des flottes : durées de vol. Sans `--nouvelle`, change celle de la partie en cours | 1 |
 | `--bots` | Nombre de bots en jeu, maintenu constant : chaque abandon est remplacé | 2000 |
 | `--galaxies` | Taille de l'univers | une pour 250 bots |
 | `--etalement` | Les bots arrivent pendant N jours (0 = tous dès le départ) | 0 |
@@ -54,7 +56,7 @@ npm run dev -- --nouvelle --vitesse 4 --bots 2000
 ```sh
 npm test             # tests du moteur
 npm run verifier     # vérification des types (moteur, serveur, interface, outils)
-npm run simuler -- --bots 400 --jours 90    # simulation sans interface (équilibrage, vitesse ×8)
+npm run simuler -- --bots 400 --jours 90    # simulation sans interface (équilibrage, économie ×1 et flottes ×1)
 ```
 
 ## Sécurité

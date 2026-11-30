@@ -27,7 +27,7 @@ for (const a of (process.argv[3] ?? '').split(',').filter(Boolean)) {
   console.log(`variante : ${cle} = ${v}`);
 }
 const k = (n: number): string => (n >= 1e12 ? `${(n / 1e12).toFixed(2)} T` : n >= 1e9 ? `${(n / 1e9).toFixed(1)} G` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} M` : `${(n / 1e3).toFixed(0)} k`);
-const m = creerUnivers({ nbBots: 1000, graine: 1, avecJoueur: false, vitesseEco: 8, vitesseFlotte: 8 });
+const m = creerUnivers({ nbBots: 1000, graine: 1, avecJoueur: false, vitesseEco: 1, vitesseFlotte: 1 });
 for (let j = 15; j <= jours; j += 15) {
   avancerJusqua(m, j * JOUR);
   const lignes = classement(m);

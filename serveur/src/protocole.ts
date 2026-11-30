@@ -67,6 +67,31 @@ export interface VueMenace {
   vaisseaux?: Vaisseaux;
   /** Frappe : nombre de missiles en approche. */
   nbMissiles?: number;
+  /** On peut envoyer une flotte l'intercepter (ni missiles ni sondes, ni joueur sous protection). */
+  interceptable: boolean;
+}
+
+/**
+ * Flotte étrangère que le joueur voit sans qu'elle vise ses planètes : il la suit depuis qu'elle l'a
+ * combattu (`suivie`), ou un de ses réseaux d'espions est installé sur la planète d'où elle part ou
+ * vers laquelle elle va (`reseau`).
+ */
+export interface VueReperee {
+  id: number;
+  mission: Mission;
+  proprietaire: string;
+  par: 'suivie' | 'reseau';
+  origine: { coord: Coord; nom: string };
+  cible: Coord;
+  enRetour: boolean;
+  depart: number;
+  /** Date à laquelle elle se pose, et où : le rendez-vous d'une interception. */
+  echeance: number;
+  lieu: Coord;
+  nbVaisseaux: number;
+  /** Composition : connue d'une flotte combattue, ou révélée par la Divination. */
+  vaisseaux?: Vaisseaux;
+  interceptable: boolean;
 }
 
 /** Réseau de corruption du joueur. `taux` : part de la production détournée en ce moment (0 s'il n'est pas installé). */
@@ -114,12 +139,17 @@ export interface VueEtat {
     flottesEnVol: number;
     flottesMax: number;
     planetesMax: number;
+    /** Places de planète prises : ses planètes et les colonies qu'il occupe. */
+    planetesPrises: number;
     messagesNonLus: number;
   };
   /** Les réseaux adverses (`infiltres`) ne sont pas transmis : seule la fuite est visible. */
   planetes: Planete[];
   flottes: VueFlotte[];
   menaces: VueMenace[];
+  reperees: VueReperee[];
+  /** Colonies d'autres joueurs que ses troupes occupent : à `fin`, elles lui reviennent. */
+  occupations: { planete: number; nom: string; coord: Coord; proprietaire: string; fin: number; garnison: Vaisseaux }[];
   reseaux: VueReseau[];
   reliques: VueRelique[];
 }
@@ -140,8 +170,8 @@ export interface VueCarte {
 
 export interface VuePosition {
   p: number;
-  /** `reliques` : celles que porte la planète. */
-  planete: { id: number; nom: string; temperature: number; proprietaire: VueJoueurPublic; reliques?: IdRessource[] } | null;
+  /** `reliques` : celles que porte la planète. `mere` : planète mère (elle ne se capture pas). `occupant` : qui l'occupe. */
+  planete: { id: number; nom: string; temperature: number; proprietaire: VueJoueurPublic; reliques?: IdRessource[]; mere?: true; occupant?: string } | null;
   debris: Res | null;
   /** Gisements rares de la position (connus même si elle est libre). */
   gisements: Gisements;
@@ -240,6 +270,8 @@ export type Commande =
   | { action: 'rappel'; flotte: number }
   /** Saut de portail vers une autre planète du joueur : unités et ressources passent à l'instant, contre des crédits. */
   | { action: 'portail'; planete: number; destination: number; unites: Vaisseaux; ressources: Partial<Res> }
+  | { action: 'interception'; planete: number; flotte: number; vaisseaux: Vaisseaux }
+  | { action: 'sortie'; planete: number }
   | { action: 'corrompre'; planete: number; cible: Coord; nb: number }
   | { action: 'rappelReseau'; reseau: number }
   | { action: 'renommerPlanete'; planete: number; nom: string }

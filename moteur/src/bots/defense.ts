@@ -7,7 +7,7 @@ import { protegeDe } from '../classement.ts';
 import { absorptionDome, nbUnites, pillable, valeur } from '../economie.ts';
 import { distance, dureeVol, vitesseFlotte } from '../galaxie.ts';
 import { cleCoord } from '../monde.ts';
-import { HEURE } from '../temps.ts';
+import { HEURE, rythmeFlotte } from '../temps.ts';
 import { reliquesSur } from '../reliques.ts';
 import { lanceurDeSorts } from './profils.ts';
 import { IA, actif } from './reglages.ts';
@@ -40,7 +40,7 @@ export function riposter(ctx: Ctx): number | null {
       if (connu && m.t - connu.t < HEURE) continue;
       if (protege(ctx, m.joueurs[o.proprietaire])) continue;
       // Une flotte qui attaque rentre au bout du même temps : le rapport doit arriver avant.
-      const retour = f.mission === 'attaque' ? f.arrivee + (f.arrivee - f.depart) : Infinity;
+      const retour = f.mission === 'attaque' || f.mission === 'invasion' ? f.arrivee + (f.arrivee - f.depart) : Infinity;
       const t = sonder(ctx, o, 0, retour - IA.margeArrivee);
       if (t === null) continue;
       ripostes++;
@@ -133,7 +133,7 @@ export function defendre(ctx: Ctx): { defendues: Set<number>; retenues: Set<numb
     const saute = nbUnites(parPortail) > 0;
     const renfort =
       saute ? parPortail
-      : nbUnites(flotteBase) > 0 && m.t + dureeVol(distance(base.coord, p.coord), vitesseFlotte(flotteBase, j), 1, m.config.vitesseFlotte) <= avant ? flotteBase
+      : nbUnites(flotteBase) > 0 && m.t + dureeVol(distance(base.coord, p.coord), vitesseFlotte(flotteBase, j), 1, rythmeFlotte(m.config)) <= avant ? flotteBase
       : null;
     // Rappel : les attaques parties de cette planète, si elles rentrent à temps.
     const rappels = ctx.miennes.filter((f) => f.origine === p.id && f.mission === 'attaque' && !f.enRetour && m.t + (m.t - f.depart) <= avant);

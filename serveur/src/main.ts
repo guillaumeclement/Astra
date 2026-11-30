@@ -3,10 +3,12 @@
  *
  *   npm run dev                         interface en mode développement (rechargement à chaud)
  *   npm start                           interface compilée (après `npm run build`)
- *   npm run dev -- --nouvelle --bots 2000 --vitesse 4 --etalement 0 --graine 7
+ *   npm run dev -- --nouvelle --bots 2000 --vitesse-eco 1 --vitesse-flottes 1 --etalement 0 --graine 7
  *                                       nouvelle partie (l'ancienne est archivée) ;
  *                                       --etalement : les bots arrivent pendant N jours (0, par défaut : tous dès le début)
  *                                       --galaxies : par défaut, une pour 250 bots (8 pour 2000)
+ *   --vitesse-eco, --vitesse-flottes : vitesse de l'économie et des flottes (×1 par défaut) ; données sans
+ *                                       --nouvelle, elles changent celles de la partie en cours
  *   Le nombre de bots en jeu reste constant : chaque abandon est remplacé par un nouveau venu.
  *   --sauvegarde autre.json             utiliser un autre fichier de partie (plusieurs univers)
  *
@@ -28,7 +30,8 @@ const { values: o } = parseArgs({
     port: { type: 'string', default: '8080' },
     nouvelle: { type: 'boolean', default: false },
     bots: { type: 'string', default: '2000' },
-    vitesse: { type: 'string', default: '4' },
+    'vitesse-eco': { type: 'string' },
+    'vitesse-flottes': { type: 'string' },
     etalement: { type: 'string', default: '0' },
     galaxies: { type: 'string' },
     graine: { type: 'string' },
@@ -40,7 +43,14 @@ const { values: o } = parseArgs({
 const racine = fileURLToPath(new URL('../..', import.meta.url));
 const dossierClient = join(racine, 'client');
 const dossierDist = join(dossierClient, 'dist');
-const vitesse = Number(o.vitesse);
+const vitesseEco = o['vitesse-eco'] !== undefined ? Number(o['vitesse-eco']) : undefined;
+const vitesseFlotte = o['vitesse-flottes'] !== undefined ? Number(o['vitesse-flottes']) : undefined;
+for (const v of [vitesseEco, vitesseFlotte]) {
+  if (v !== undefined && !(v > 0)) {
+    console.error('--vitesse-eco et --vitesse-flottes attendent un nombre positif.');
+    process.exit(1);
+  }
+}
 
 const partie = await Partie.ouvrir({
   fichier: o.sauvegarde ? resolve(o.sauvegarde) : join(racine, 'serveur', 'donnees', 'partie.json'),
@@ -48,11 +58,12 @@ const partie = await Partie.ouvrir({
   config: {
     nbBots: Number(o.bots),
     galaxies: o.galaxies !== undefined ? Number(o.galaxies) : Math.max(1, Math.ceil(Number(o.bots) / 250)),
-    vitesseEco: vitesse,
-    vitesseFlotte: vitesse,
+    vitesseEco: vitesseEco ?? 1,
+    vitesseFlotte: vitesseFlotte ?? 1,
     etalementArriveesJours: Number(o.etalement),
     graine: o.graine !== undefined ? Number(o.graine) : Math.floor(Math.random() * 2 ** 31),
   },
+  vitesses: { ...(vitesseEco !== undefined ? { vitesseEco } : {}), ...(vitesseFlotte !== undefined ? { vitesseFlotte } : {}) },
 });
 partie.demarrer();
 const api = creerApi(partie);

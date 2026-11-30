@@ -1025,6 +1025,36 @@ select:focus {
   opacity: 0.85;
 }
 
+.etiquette-planete {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  border: 1px solid var(--bord-fort);
+  color: var(--faible);
+}
+
+.etiquette-planete.occupee,
+.occupation-alerte {
+  color: var(--rouge);
+  border-color: rgba(255, 77, 94, 0.5);
+}
+
+.occupation-alerte {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  margin: 8px 0;
+  border: 1px solid rgba(255, 77, 94, 0.5);
+  border-radius: 10px;
+  background: rgba(255, 77, 94, 0.08);
+}
+
+.flotte.reperee {
+  border-left-color: var(--ambre);
+}
+
 .flotte.menace {
   border-left-color: var(--rouge);
   background: rgba(255, 77, 94, 0.08);

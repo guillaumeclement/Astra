@@ -7,7 +7,7 @@ import { creerPlanete, gisementsEn, planeteEn } from '../moteur/src/monde.ts';
 import { recalculer } from '../moteur/src/economie.ts';
 import { serialiser } from '../moteur/src/sauvegarde.ts';
 
-const m = creerUnivers({ nbBots: 200, graine: 5, avecJoueur: true, vitesseEco: 4, vitesseFlotte: 4 });
+const m = creerUnivers({ nbBots: 200, graine: 5, avecJoueur: true, vitesseEco: 0.5, vitesseFlotte: 1 });
 avancerJusqua(m, 3600);
 const moi = m.joueurs.find((j) => !j.estBot)!;
 const mere = m.planetes[moi.planetes[0]];

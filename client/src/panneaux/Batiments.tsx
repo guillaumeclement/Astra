@@ -40,6 +40,8 @@ import {
   type Planete,
   type Prerequis,
   type Res,
+  rythmeEco,
+  rythmeFlotte,
 } from '@moteur';
 import { CompteARebours, Cout, delaiAvantPaiement, ICONE_RESSOURCE, NOM_RESSOURCE, Onglets, Panneau, Progression } from '../composants.tsx';
 import { compact, duree, nombre } from '../format.ts';
@@ -178,7 +180,7 @@ export function Batiments() {
               niveau={planete.batiments[id]}
               niveauPrevu={niveau}
               description={DESCRIPTION_BATIMENT[id]}
-              effets={effetBatiment(id, { ...planete, batiments: prevus }, etat.config.vitesseEco, etat.joueur.recherches, etat.config.vitesseFlotte)}
+              effets={effetBatiment(id, { ...planete, batiments: prevus }, rythmeEco(etat.config), etat.joueur.recherches, rythmeFlotte(etat.config))}
               cout={cout}
               stock={stock}
               prodParSec={debitA(etat, planete, t)}

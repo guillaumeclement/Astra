@@ -1,0 +1,22 @@
+[
+  { "ecran": { "largeur": 1440, "hauteur": 900, "mobile": false }, "aller": "http://localhost:8090/", "attente": 9000 },
+  { "js": "(() => { const s = document.querySelector('.choix-planete select'); const o = [...s.options].find((x) => x.textContent.includes('Avant-poste')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })); })()", "attente": 800, "capture": "c1-occupee.png" },
+  { "js": "[...document.querySelectorAll('.occupation-alerte .bouton')].find((b) => b.textContent.includes('Sortie')).click()", "attente": 1500, "capture": "c2-apres-sortie.png" },
+  { "js": "(() => { const s = document.querySelector('.choix-planete select'); const o = [...s.options].find((x) => x.textContent.includes('Planète mère')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })); })()", "attente": 800 },
+  { "js": "document.querySelector('.panneau .lien-coord').click()", "attente": 2500, "capture": "c3-systeme.png" },
+  { "js": "document.querySelector('[aria-label=\"Attaquer [1:167:14]\"]').click()", "attente": 800 },
+  { "js": "[...document.querySelectorAll('.missions .mission')].find((b) => b.textContent.includes('Invasion')).click()", "attente": 300 },
+  { "js": "document.querySelectorAll('.choix-vaisseau .bouton').forEach((b) => b.click())", "attente": 400, "capture": "c4-invasion.png" },
+  { "ecran": { "largeur": 390, "hauteur": 844, "mobile": true }, "js": "document.querySelector('.panneau-corps').scrollTop = 99999", "attente": 600, "capture": "c5-mobile.png" },
+  { "ecran": { "largeur": 1440, "hauteur": 900, "mobile": false }, "js": "document.querySelector('.bouton-large').click()", "attente": 1500 },
+  { "js": "document.querySelector('.avance .bouton-icone').click()", "attente": 400 },
+  { "js": "(() => { const i = document.querySelector('.avance-panneau input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '10'); i.dispatchEvent(new Event('input', { bubbles: true })); const s = document.querySelector('.avance-panneau select'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'min'); s.dispatchEvent(new Event('change', { bubbles: true })); })()", "attente": 400 },
+  { "js": "document.querySelector('.avance-panneau button[type=submit]').click()", "attente": 6000 },
+  { "js": "[...document.querySelectorAll('.nav-bouton')].find((b) => b.textContent.includes('Flottes')).click()", "attente": 1200, "capture": "c6-occupation.png" },
+  { "js": "document.querySelector('.avance .bouton-icone').click()", "attente": 400 },
+  { "js": "(() => { const i = document.querySelector('.avance-panneau input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '25'); i.dispatchEvent(new Event('input', { bubbles: true })); const s = document.querySelector('.avance-panneau select'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'h'); s.dispatchEvent(new Event('change', { bubbles: true })); })()", "attente": 400 },
+  { "js": "document.querySelector('.avance-panneau button[type=submit]').click()", "attente": 25000 },
+  { "js": "[...document.querySelectorAll('.nav-bouton')].find((b) => b.textContent.includes('Messages')).click()", "attente": 1500, "capture": "c7-messages.png" },
+  { "js": "(() => { const s = document.querySelector('.choix-planete select'); const o = [...s.options].find((x) => x.textContent.includes('Colonie minière')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })); })()", "attente": 600 },
+  { "js": "[...document.querySelectorAll('.nav-bouton')].find((b) => b.textContent.includes('Bâtiments')).click()", "attente": 1200, "capture": "c8-capturee.png" }
+]

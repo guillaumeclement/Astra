@@ -1,8 +1,8 @@
 /** Colonies des bots : colonisateur prioritaire, choix de l'emplacement selon ce qu'il produirait. */
-import { IDS_PRODUCTEURS, PRODUCTEURS, RESSOURCES, VAISSEAUX, type Res } from '../contenu.ts';
+import { GISEMENTS, IDS_PRODUCTEURS, PRODUCTEURS, RESSOURCES, VAISSEAUX, type Res } from '../contenu.ts';
 import { construireUnites, envoyerFlotte } from '../commandes.ts';
 import { disponible, facteurEmplacement, peutPayer, prerequisOk, RESSOURCES_LOCALES, valeur } from '../economie.ts';
-import { emplacementLibre, gisementsEn, maxFlottes, maxPlanetes, temperatureEn } from '../monde.ts';
+import { emplacementLibre, gisementsEn, maxFlottes, maxPlanetes, placesPrises, temperatureEn } from '../monde.ts';
 import { IA } from './reglages.ts';
 import { type Ctx, enProduction, meilleurePlanete, noterBesoin } from './contexte.ts';
 import { prixDe } from './marche.ts';
@@ -14,7 +14,7 @@ import type { Coord, Planete } from '../types.ts';
  */
 function placeDeColonie(ctx: Ctx): boolean {
   const { j, planetes } = ctx;
-  let occupees = j.planetes.length;
+  let occupees = placesPrises(j);
   for (const p of planetes) occupees += (p.vaisseaux.colonisateur ?? 0) + (p.abri.colonisateur ?? 0) + enProduction(p, 'colonisateur');
   for (const f of ctx.miennes) if (!f.enRetour && (f.vaisseaux.colonisateur ?? 0) > 0) occupees += f.vaisseaux.colonisateur ?? 0;
   return occupees < maxPlanetes(j);
@@ -30,6 +30,9 @@ function placeDeColonie(ctx: Ctx): boolean {
 export function preparerColonisateur(ctx: Ctx): Ctx['colonisateur'] {
   const { m, j, planetes } = ctx;
   if (!placeDeColonie(ctx)) return null;
+  // Le conquérant garde sa place libre pour une colonie à prendre, passé ses premières fondations (voir `Conquete`).
+  const conquete = ctx.profil.conquete;
+  if (conquete && planetes.length > conquete.coloniesFondees && !ctx.bot.rng.chance(conquete.impatience)) return null;
   const def = VAISSEAUX.colonisateur;
   const possibles = planetes.filter((p) => prerequisOk(j, p, def.prerequis));
   if (possibles.length === 0) return null;
@@ -62,7 +65,7 @@ function valeurEmplacement(ctx: Ctx, e: Pick<Planete, 'temperature' | 'gisements
   const interet: Record<(typeof RESSOURCES_LOCALES)[number], number> = {
     hydrogene: ctx.profil.poidsHydrogene,
     nourriture: 0.4 + ctx.profil.partGarnison * 4,
-    mana: ctx.rares.has('mana') ? 1 : 0.5,
+    mana: ctx.profil.arcanes?.poidsMana ?? (ctx.rares.has('mana') ? 1 : 0.5),
     uranium: ctx.rares.has('uranium') ? 1 : 0.5,
   };
   let v = 0;
@@ -75,7 +78,7 @@ function valeurEmplacement(ctx: Ctx, e: Pick<Planete, 'temperature' | 'gisements
 
 export function coloniser(ctx: Ctx): void {
   const { m, j, bot, planetes } = ctx;
-  if (m.t < bot.colonisationJusqua || j.planetes.length >= maxPlanetes(j)) return;
+  if (m.t < bot.colonisationJusqua || placesPrises(j) >= maxPlanetes(j)) return;
   const avec = planetes.find((p) => (p.vaisseaux.colonisateur ?? 0) > 0);
   if (!avec) {
     // Arrivé entre-temps (transports des autres planètes) : construit dès qu'il est payable.
@@ -92,6 +95,23 @@ export function coloniser(ctx: Ctx): void {
     if (!coord) continue;
     const score = valeurEmplacement(ctx, { temperature: temperatureEn(m.config.graine, coord), gisements: gisementsEn(m.config.graine, coord) }) * bot.rng.entre(1, 1.1);
     if (!choix || score > choix.score) choix = { coord, score };
+  }
+  // L'arcaniste cherche en plus des gisements de mana, aux confins et plus loin : s'il en trouve, il n'ira pas ailleurs.
+  const arc = ctx.profil.arcanes;
+  if (arc) {
+    let mana: { coord: Coord; score: number } | null = null;
+    const examiner = (coord: Coord | null): void => {
+      if (!coord) return;
+      const gisements = gisementsEn(m.config.graine, coord);
+      if (gisements.mana <= 0) return;
+      const score = valeurEmplacement(ctx, { temperature: temperatureEn(m.config.graine, coord), gisements }) * bot.rng.entre(1, 1.1);
+      if (!mana || score > mana.score) mana = { coord, score };
+    };
+    if (choix) examiner(choix.coord);
+    for (let essai = 0; essai < arc.candidatsMana; essai++) {
+      examiner(emplacementLibre(m, bot.rng, { g, sMin: s - 30, sMax: s + 30, pMin: GISEMENTS.mana.positions[1] + 1 }, 10));
+    }
+    if (mana) choix = mana;
   }
   if (!choix) return;
   const r = envoyerFlotte(m, j.id, avec.id, choix.coord, 'colonisation', { colonisateur: 1 });

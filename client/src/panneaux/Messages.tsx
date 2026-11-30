@@ -107,6 +107,17 @@ function titreMessage(m: Message): string {
       const pirate = m.piratage && m.piratage.credits > 0 ? ` · ${nombre(m.piratage.credits)} crédits ${m.role === 'attaquant' ? 'piratés' : 'perdus'}` : '';
       const n = m.reliques?.length ?? 0;
       const relique = n > 0 ? ` · ${n > 1 ? `${n} reliques` : 'relique'} ${m.role === 'attaquant' ? (n > 1 ? 'prises' : 'prise') : n > 1 ? 'perdues' : 'perdue'}` : '';
+      if (m.garnison) {
+        const lieu = `${m.planete} ${coord(m.coord)}`;
+        return m.role === 'attaquant'
+          ? `${issue} : ${m.sortie ? 'sortie contre' : 'attaque de'} la garnison de ${m.defenseur} sur ${lieu}`
+          : `${issue} : ${m.attaquant} a attaqué votre garnison sur ${lieu}`;
+      }
+      if (m.interception) {
+        return m.role === 'attaquant'
+          ? `${issue} : interception de ${m.defenseur} en ${coord(m.coord)}`
+          : `${issue} : ${m.attaquant} a intercepté votre flotte en ${coord(m.coord)}`;
+      }
       return m.role === 'attaquant'
         ? `${issue} : attaque de ${nomPlanete(m.planete, m.defenseur)} ${coord(m.coord)}${pirate}${relique}`
         : `${issue} : ${m.attaquant} a attaqué ${m.planete} ${coord(m.coord)}${pirate}${relique}`;

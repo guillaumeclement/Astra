@@ -14,7 +14,7 @@ import type { Joueur, Monde } from '../src/types.ts';
 
 /** Petit univers : le joueur et quelques bots, tous arrivés. */
 function univers(nbBots = 6): Monde {
-  const m = creerUnivers({ nbBots, graine: 4, avecJoueur: true, galaxies: 1, systemes: 20, vitesseEco: 4, vitesseFlotte: 4 });
+  const m = creerUnivers({ nbBots, graine: 4, avecJoueur: true, galaxies: 1, systemes: 20, vitesseEco: 0.5, vitesseFlotte: 1 });
   avancerJusqua(m, 1);
   return m;
 }
@@ -131,7 +131,7 @@ test('les emplacements des planètes disparues sont réutilisés, et la sauvegar
 });
 
 test('une partie avec des retraits et des remplaçants reprend à l’identique après sauvegarde', () => {
-  const m = creerUnivers({ nbBots: 60, graine: 8, avecJoueur: true, galaxies: 1, systemes: 60, vitesseEco: 8, vitesseFlotte: 8 });
+  const m = creerUnivers({ nbBots: 60, graine: 8, avecJoueur: true, galaxies: 1, systemes: 60, vitesseEco: 1, vitesseFlotte: 2 });
   avancerJusqua(m, 2 * JOUR);
   for (const j of bots(m).slice(0, 10)) abandonner(m, j as Joueur);
   avancerJusqua(m, 20 * JOUR);

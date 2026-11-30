@@ -11,7 +11,7 @@
 // Une partie par graine, lancées en parallèle (un processus chacune) ; les relevés vont dans
 // <sortie>/<comportement>-<graine>.json, puis le rapport réunit les graines.
 // Usage : node outils/essai.ts <comportement> [--graines 1,2] [--bots 400] [--galaxies 2] [--jours 180] [--pas 30]
-//              [--vitesse 8] [--sans <autres comportements coupés>] [--sortie essais]
+//              [--vitesse-eco 1] [--vitesse-flottes 1] [--sans <autres comportements coupés>] [--sortie essais]
 //         node outils/essai.ts --rapport <relevés.json…> [--jour 90]
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -36,7 +36,8 @@ const { values: o, positionals } = parseArgs({
     galaxies: { type: 'string', default: '2' },
     jours: { type: 'string', default: '180' },
     pas: { type: 'string', default: '30' },
-    vitesse: { type: 'string', default: '8' },
+    'vitesse-eco': { type: 'string', default: '1' },
+    'vitesse-flottes': { type: 'string', default: '1' },
     sans: { type: 'string' },
     sortie: { type: 'string', default: 'essais' },
     rapport: { type: 'boolean', default: false },
@@ -106,12 +107,11 @@ function jouer(comportement: Comportement, graine: number): void {
     if (!COMPORTEMENTS.includes(c as Comportement)) throw new Error(`Comportement inconnu : ${c}`);
     IA.comportements[c as Comportement] = false;
   }
-  const vitesse = Number(o.vitesse);
   const m = creerUnivers({
     nbBots: Number(o.bots),
     graine,
-    vitesseEco: vitesse,
-    vitesseFlotte: vitesse,
+    vitesseEco: Number(o['vitesse-eco']),
+    vitesseFlotte: Number(o['vitesse-flottes']),
     galaxies: Number(o.galaxies),
     avecJoueur: false,
     essai: comportement,
@@ -265,7 +265,7 @@ if (o.rapport) {
   } else {
     // Une partie par graine, chacune dans son processus.
     const graines = o.graines.split(',').map(Number);
-    const options = ['bots', 'galaxies', 'jours', 'pas', 'vitesse', 'sans', 'sortie'] as const;
+    const options = ['bots', 'galaxies', 'jours', 'pas', 'vitesse-eco', 'vitesse-flottes', 'sans', 'sortie'] as const;
     const args = options.flatMap((k) => (o[k] !== undefined ? [`--${k}`, String(o[k])] : []));
     const codes = await Promise.all(
       graines.map(

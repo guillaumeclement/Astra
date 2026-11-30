@@ -1,3 +1,4 @@
+import { RYTHME_1 } from './rythme.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BATIMENTS, PORTAIL, VAISSEAUX, res } from '../src/contenu.ts';
@@ -5,6 +6,7 @@ import { attaqueEnApproche, construireBatiment, envoyerFlotte, sauterPortail, ty
 import { capacitePortail, coutSaut, mettreAJour, rechargePortail, tresor, valeur, valeurSaut } from '../src/economie.ts';
 import { creerJoueur, creerPlanete, emplacementLibre, installerPlanetePrincipale } from '../src/monde.ts';
 import { avancerJusqua } from '../src/simulation.ts';
+import { rythmeFlotte } from '../src/temps.ts';
 import { creerUnivers } from '../src/univers.ts';
 import type { Joueur, Monde, Planete } from '../src/types.ts';
 
@@ -14,7 +16,7 @@ function raison(r: Resultat): string {
 
 /** Le joueur, sa planète mère et une colonie, toutes deux avec un portail du niveau donné. */
 function deuxPortails(niveauDepart = 1, niveauArrivee = 1): { m: Monde; j: Joueur; p: Planete; q: Planete } {
-  const m = creerUnivers({ nbBots: 0, avecJoueur: true, graine: 3 });
+  const m = creerUnivers({ ...RYTHME_1, nbBots: 0, avecJoueur: true, graine: 3 });
   const j = m.joueurs[0];
   const p = m.planetes[0];
   const q = creerPlanete(m, j, emplacementLibre(m, m.rng)!, 'Colonie');
@@ -48,7 +50,7 @@ test('portail : capacité ×2 par niveau, recharge de 4 h moins 10 min par nivea
 });
 
 test('portail : le bâtiment demande Chantier spatial 6, Propulsion 7 et Énergie 6', () => {
-  const m = creerUnivers({ nbBots: 0, avecJoueur: true, graine: 3 });
+  const m = creerUnivers({ ...RYTHME_1, nbBots: 0, avecJoueur: true, graine: 3 });
   const j = m.joueurs[0];
   const p = m.planetes[0];
   p.stock = res(1e7, 1e7, 1e7);
@@ -88,8 +90,8 @@ test('portail : unités et ressources passent à l’instant, sans soute ; le sa
   assert.deepEqual([q.stock.metal, q.stock.cristal, q.stock.mana], [40_010, 20_000, 300]);
   assert.ok(Math.abs(tresor(m, j) - (tresorAvant - Math.ceil(deplace * PORTAIL.tauxCredits))) < 1e-6);
   // Chaque portail se recharge selon son niveau.
-  assert.equal(p.portailPret, m.t + rechargePortail(1, m.config.vitesseFlotte));
-  assert.equal(q.portailPret, m.t + rechargePortail(3, m.config.vitesseFlotte));
+  assert.equal(p.portailPret, m.t + rechargePortail(1, rythmeFlotte(m.config)));
+  assert.equal(q.portailPret, m.t + rechargePortail(3, rythmeFlotte(m.config)));
   assert.deepEqual([m.stats.sautsPortail, m.stats.valeurPortail], [1, deplace]);
 
   // Pendant la recharge : ni départ ni arrivée, dans un sens comme dans l'autre.

@@ -1,3 +1,4 @@
+import { RYTHME_1 } from './rythme.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { REGLES, res, type IdVaisseau } from '../src/contenu.ts';
@@ -17,7 +18,7 @@ const idFlotte = (r: Resultat): number => {
 const tech = (j: { recherches: TechCombat }): TechCombat => ({ ...j.recherches });
 
 test('le simulateur retrouve exactement une vraie attaque sans magie : survivants, débris et butin', () => {
-  const m = creerUnivers({ nbBots: 0, avecJoueur: true, graine: 7 });
+  const m = creerUnivers({ ...RYTHME_1, nbBots: 0, avecJoueur: true, graine: 7 });
   const ja = m.joueurs[0];
   const pa = m.planetes[0];
   const jd = creerJoueur(m, 'Cible', null, 0);

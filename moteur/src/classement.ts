@@ -4,6 +4,7 @@
  * unités de combat. Économie : la production horaire, pondérée par la valeur
  * des ressources.
  */
+import { rythmeEco } from './temps.ts';
 import { AGENTS, DEFENSES, MISSILES, REGLES, res, RESSOURCES, VAISSEAUX, VALEUR, type IdVaisseau, type Res } from './contenu.ts';
 import { reliquesDe, sommeCouts, total } from './economie.ts';
 import type { Joueur, Monde, Vaisseaux } from './types.ts';
@@ -64,7 +65,7 @@ export function protegeDe(m: Monde, agresseur: Joueur, cible: Joueur, pointsDe: 
   if (agresseur === cible || inactifVisible(m, cible) || reliquesDe(m, cible).length > 0) return false;
   const { ratio, plafond } = REGLES.protectionDebutants;
   const points = pointsDe(m, cible);
-  return points < plafond * m.config.vitesseEco && points < ratio * pointsDe(m, agresseur);
+  return points < plafond * rythmeEco(m.config) && points < ratio * pointsDe(m, agresseur);
 }
 
 /** Vaisseaux civils : ils ne comptent pas dans les points militaires. */

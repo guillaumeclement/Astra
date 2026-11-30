@@ -8,6 +8,19 @@
  * d'équilibrage : ajuste ce fichier, puis relance la simulation sans interface.
  */
 
+// ── Rythme ──────────────────────────────────────────────────────────────────
+
+/**
+ * Rythme de l'univers à la vitesse ×1, pour l'économie et pour les flottes : les deux se règlent à part
+ * (`vitesseEco` et `vitesseFlotte` de l'univers, qui multiplient ce rythme ; voir `rythmeEco` et `rythmeFlotte`).
+ * - `eco` : productions et consommations horaires, soldes, recharge du bouclier anti-nucléaire, plafond de la
+ *   protection des débutants (multipliés) ; durées de construction, de recherche et de formation, période des
+ *   rafles (divisées).
+ * - `flotte` : durées de vol, d'infiltration des espions et de vol des missiles, recharge du portail (divisées).
+ * Les valeurs de ce fichier sont écrites pour un rythme de 1 : une mine de base 34 donne 34 × 8 par heure à ×1.
+ */
+export const RYTHME = { eco: 8, flotte: 4 } as const;
+
 // ── Ressources ──────────────────────────────────────────────────────────────
 
 export interface Res {
@@ -1061,6 +1074,23 @@ export const DOME = {
  * - aucun départ d'une planète qu'une attaque adverse vise (ses ressources n'échappent pas au
  *   pillage) ; les arrivées restent permises (renfort).
  */
+/**
+ * Interception : une flotte rejoint une flotte adverse qu'elle voit à son point d'arrivée (sa cible à l'aller,
+ * sa planète de départ au retour), `avance` secondes avant qu'elle se pose. Combat de flotte à flotte, sans les
+ * défenses ni les unités de la planète ; le vainqueur prend la cargaison que ses soutes peuvent emporter.
+ */
+export const INTERCEPTION = { avance: 1 } as const;
+
+/**
+ * Capture d'une colonie (voir occupation.ts). Une invasion est une attaque : si elle gagne et que les troupes
+ * au sol qui restent valent au moins `partForce` de la valeur des bâtiments, elles débarquent. L'occupation
+ * dure `duree` secondes réelles (non divisées par la vitesse : le temps de réagir). Quiconque bat la garnison
+ * la brise. À son terme, la colonie passe à l'occupant, chaque bâtiment perd `niveauxPerdus` niveaux, et le
+ * vaincu ne peut plus perdre d'autre colonie pendant `immunite` secondes. Jamais la planète mère ni la
+ * dernière planète ; il faut une place de planète libre (Astrophysique), réservée pendant l'occupation.
+ */
+export const CAPTURE = { partForce: 0.02, duree: 24 * 3600, niveauxPerdus: 2, immunite: 7 * 86_400 } as const;
+
 export const PORTAIL = {
   capaciteBase: 1_000_000,
   croissance: 2,

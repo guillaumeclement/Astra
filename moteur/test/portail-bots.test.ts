@@ -1,4 +1,5 @@
 /** Portail des bots (comportement `portail`) : construction, rassemblement, renfort, envois de ressources. */
+import { RYTHME_1 } from './rythme.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { IDS_RECHERCHES, res } from '../src/contenu.ts';
@@ -54,7 +55,7 @@ function idFlotte(r: Resultat): number {
 
 test('portail : un raideur fait sauter sur sa base la flotte de combat de sa colonie, sans vol ; sans portail prêt, elle vole', () => {
   const essai = (niveau: number) => {
-    const m = creerUnivers({ nbBots: 0, avecJoueur: true, graine: 3 });
+    const m = creerUnivers({ ...RYTHME_1, nbBots: 0, avecJoueur: true, graine: 3 });
     const { bot, base, colonie } = botEtColonie(m);
     base.vaisseaux = { croiseur: 500 };
     colonie.vaisseaux = { croiseur: 60, recycleur: 4, cargo: 10 };
@@ -85,7 +86,7 @@ test('portail : un raideur fait sauter sur sa base la flotte de combat de sa col
 });
 
 test('portail : face à une attaque sur sa colonie, la flotte de la base y saute à l’instant et repousse l’attaque', () => {
-  const m = creerUnivers({ nbBots: 0, avecJoueur: true, graine: 3 });
+  const m = creerUnivers({ ...RYTHME_1, nbBots: 0, avecJoueur: true, graine: 3 });
   const { pa, bot, base, colonie } = botEtColonie(m);
   bot.recherches.divination = 3;
   pa.vaisseaux = { chasseur: 100 };
@@ -105,7 +106,7 @@ test('portail : face à une attaque sur sa colonie, la flotte de la base y saute
 });
 
 test('portail : ce qui manque à une recherche arrive par le portail, sans cargo, et la recherche démarre au réveil suivant', () => {
-  const m = creerUnivers({ nbBots: 0, avecJoueur: true, graine: 3 });
+  const m = creerUnivers({ ...RYTHME_1, nbBots: 0, avecJoueur: true, graine: 3 });
   const { bot, base, colonie } = botEtColonie(m);
   for (const id of IDS_RECHERCHES) bot.recherches[id] = 7;
   bot.recherches.astrophysique = 20;
@@ -124,7 +125,7 @@ test('portail : ce qui manque à une recherche arrive par le portail, sans cargo
 
 test('portail : un bot qui a deux planètes développées y met un portail en chantier ; avec une seule, non', () => {
   const essai = (minesColonie: number) => {
-    const m = creerUnivers({ nbBots: 0, avecJoueur: true, graine: 3 });
+    const m = creerUnivers({ ...RYTHME_1, nbBots: 0, avecJoueur: true, graine: 3 });
     const { bot, base, colonie } = botEtColonie(m, 'mineur');
     Object.assign(bot.recherches, { propulsion: 7, energie: 6 });
     for (const [p, mines] of [

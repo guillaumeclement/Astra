@@ -1,3 +1,4 @@
+import { RYTHME_1 } from './rythme.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RECHERCHES, REGLES } from '../src/contenu.ts';
@@ -15,10 +16,10 @@ import {
 } from '../src/economie.ts';
 import { creerPlanete, emplacementLibre, temperatureEn } from '../src/monde.ts';
 import { creerUnivers } from '../src/univers.ts';
-import { HEURE } from '../src/temps.ts';
+import { HEURE, rythmeEco } from '../src/temps.ts';
 
 function planeteDeTest() {
-  const m = creerUnivers({ nbBots: 0, avecJoueur: true, graine: 5 });
+  const m = creerUnivers({ ...RYTHME_1, nbBots: 0, avecJoueur: true, graine: 5 });
   return { m, p: m.planetes[0] };
 }
 
@@ -86,7 +87,7 @@ test('le réacteur à fission brûle de l’uranium, puis tourne au ralenti quan
   p.batiments.mineMetal = 10;
   p.batiments.reacteurFission = 8;
   recalculer(m, p);
-  const consoParSec = consoFission(8) * m.config.vitesseEco / 3600;
+  const consoParSec = consoFission(8) * rythmeEco(m.config) / 3600;
   assert.ok(p.prodParSec.uranium < 0, 'sans mine d’uranium, le débit net est négatif');
   assert.ok(p.prodSansUranium, 'régime de secours calculé');
   assert.equal(p.prodSansUranium!.uranium, 0);

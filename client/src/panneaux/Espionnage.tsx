@@ -18,6 +18,7 @@ import {
   valeur,
   type Coord,
   type IdAgent,
+  rythmeEco,
 } from '@moteur';
 import type { VueReseau } from '@protocole';
 import { CompteARebours, Cout, LienCoord, Panneau, Vide } from '../composants.tsx';
@@ -41,7 +42,7 @@ export function Espionnage() {
   const t = useHorloge();
   const stock = stockA(etat, planete, t);
   const niveau = planete.batiments.centreEspionnage;
-  const vitesse = etat.config.vitesseEco;
+  const vitesse = rythmeEco(etat.config);
 
   return (
     <Panneau titre="Espionnage" sousTitre={`${planete.nom} · centre d'espionnage niveau ${niveau}`}>

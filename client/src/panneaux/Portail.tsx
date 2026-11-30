@@ -14,6 +14,7 @@ import {
   type IdRessource,
   type IdVaisseau,
   type Vaisseaux,
+  rythmeFlotte,
 } from '@moteur';
 import { CompteARebours, NOM_RESSOURCE, Panneau, Vide } from '../composants.tsx';
 import { compact, coord, duree, nombre } from '../format.ts';
@@ -41,7 +42,7 @@ export function Portail() {
   const deplace = valeurSaut(unites, ressources);
   const capacite = capacitePortail(Math.min(niveau, destination?.batiments.portail ?? 0));
   const cout = coutSaut(deplace);
-  const attaque = etat.menaces.some((x) => x.mission === 'attaque' && x.cible.planete === planete.id);
+  const attaque = etat.menaces.some((x) => (x.mission === 'attaque' || x.mission === 'invasion') && x.cible.planete === planete.id);
 
   const probleme =
     !destination ? 'Aucune autre planète avec un portail.'
@@ -160,7 +161,7 @@ export function Portail() {
             </div>
             <div>
               <dt>Recharge</dt>
-              <dd>{t < planete.portailPret ? <CompteARebours fin={planete.portailPret} t={t} /> : duree(rechargePortail(niveau, etat.config.vitesseFlotte))}</dd>
+              <dd>{t < planete.portailPret ? <CompteARebours fin={planete.portailPret} t={t} /> : duree(rechargePortail(niveau, rythmeFlotte(etat.config)))}</dd>
             </div>
           </dl>
 

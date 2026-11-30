@@ -48,6 +48,7 @@ export function recherchesVisees(ctx: Ctx): Ctx['recherches'] {
   const garnison = Object.keys(ctx.composition.garnison).map((id) => VAISSEAUX[id as keyof typeof VAISSEAUX]);
   const mages = garnison.some((d) => d.sort) || Object.keys(ctx.composition.magie).length > 0;
   const troupes = garnison.some((d) => !d.sort);
+  const arc = profil.arcanes;
   const objectifs: Record<IdRecherche, number> = {
     energie: Math.floor(n / 3) + 1,
     // Informatique 10 ouvre la fabrique moléculaire : tous les profils y viennent.
@@ -61,10 +62,10 @@ export function recherchesVisees(ctx: Ctx): Ctx['recherches'] {
     astrophysique: objectifAstrophysique(ctx),
     // Les pillards ont besoin de soute ; les autres s'en servent pour leurs transports.
     soutes: Math.floor(n / (offensif ? 3 : 6)),
-    arcanes: mages ? Math.floor(n / 4) : 0,
+    arcanes: mages ? Math.floor(n / (arc?.pasArcanes ?? 4)) : 0,
     // Divination 3 montre la composition des flottes qui l'attaquent : tous y viennent, pour décider de tenir ou non (voir `defendre`).
-    divination: Math.max(offensif || corrupteur ? Math.floor(n / 5) : 0, n >= IA.divinationDes && actif(ctx.m, j, 'defense') ? MAGIE.niveauFlottesHostiles : 0),
-    entrainementMystique: troupes ? Math.floor(n / (profil.partGarnison >= 0.1 ? 3 : 5)) : 0,
+    divination: Math.max(arc ? Math.floor(n / arc.pasDivination) : offensif || corrupteur ? Math.floor(n / 5) : 0, n >= IA.divinationDes && actif(ctx.m, j, 'defense') ? MAGIE.niveauFlottesHostiles : 0),
+    entrainementMystique: arc ? Math.floor(n / arc.pasEntrainement) : troupes ? Math.floor(n / (profil.partGarnison >= 0.1 ? 3 : 5)) : 0,
     fissionControlee: Math.floor(n / 5),
     ogives: offensif ? Math.floor(n / 5) : 0,
   };

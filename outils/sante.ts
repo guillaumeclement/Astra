@@ -17,7 +17,7 @@ import {
 import { JOUR } from '../moteur/src/temps.ts';
 import { IDS_PROFILS } from '../moteur/src/bots/profils.ts';
 
-const vitesse = Number(process.argv[2] ?? 8);
+const vitesse = Number(process.argv[2] ?? 1);
 const jours = Number(process.argv[3] ?? 30);
 const k = (n: number): string => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} G` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)} k` : n.toFixed(0));
 const m = creerUnivers({ nbBots: 1000, graine: 1, avecJoueur: true, vitesseEco: vitesse, vitesseFlotte: vitesse });

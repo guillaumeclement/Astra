@@ -9,7 +9,7 @@ import { periodeEspions } from '../moteur/src/espions.ts';
 import { serialiser } from '../moteur/src/sauvegarde.ts';
 import { JOUR } from '../moteur/src/temps.ts';
 
-const m = creerUnivers({ nbBots: 100, graine: 5, avecJoueur: true, etalementArriveesJours: 1, vitesseEco: 4, vitesseFlotte: 4 });
+const m = creerUnivers({ nbBots: 100, graine: 5, avecJoueur: true, etalementArriveesJours: 1, vitesseEco: 0.5, vitesseFlotte: 1 });
 avancerJusqua(m, 3 * JOUR);
 const moi = m.joueurs.find((j) => !j.estBot)!;
 const p = m.planetes[moi.planetes[0]];

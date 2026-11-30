@@ -27,6 +27,7 @@ import {
   type LotChantier,
   type Planete,
   type Vaisseaux,
+  rythmeEco,
 } from '../../moteur/src/index.ts';
 import type { Partie } from './partie.ts';
 import type { IdRecord, LigneRecord, VueStatistiques } from './protocole.ts';
@@ -129,7 +130,7 @@ export function vueStatistiques(partie: Partie): VueStatistiques {
     let hackers = p.agents.hacker ?? 0;
     sorties(p.fileEspionnage, t, (lot, n) => lot.unite === 'hacker' && (hackers += n));
     planete('hackers', hackers, p);
-    if (p.bouclierNucleaire) planete('bouclierNucleaire', bouclierNucleaireA(p, t, m.config.vitesseEco), p);
+    if (p.bouclierNucleaire) planete('bouclierNucleaire', bouclierNucleaireA(p, t, rythmeEco(m.config)), p);
 
     let mine: IdBatiment = MINES[0];
     for (const b of MINES) if (p.batiments[b] > p.batiments[mine]) mine = b;

@@ -8,6 +8,7 @@
  * jour avant de le modifier : le calcul est exact, et une planète que personne
  * ne regarde ne coûte rien. Le chantier et la caserne fonctionnent de même.
  */
+import { rythmeEco } from './temps.ts';
 import {
   DEFENSES,
   DOME,
@@ -390,10 +391,10 @@ export function recalculer(m: Monde, p: Planete): void {
     fissionControlee: j?.recherches.fissionControlee ?? 0,
     ...(j ? { reliques: bonusDeReliques(reliquesDe(m, j)) } : {}),
   };
-  const echelle = m.config.vitesseEco / 3600;
+  const echelle = rythmeEco(m.config) / 3600;
   const bilan = productionHoraire(p, tech);
   // L'énergie va changer, donc le maximum du bouclier anti-nucléaire : on fige d'abord sa recharge.
-  if (p.bouclierNucleaire) p.bouclierNucleaire = { valeur: bouclierNucleaireA(p, m.t, m.config.vitesseEco), t: m.t };
+  if (p.bouclierNucleaire) p.bouclierNucleaire = { valeur: bouclierNucleaireA(p, m.t, rythmeEco(m.config)), t: m.t };
   p.prodParSec = multiplier(bilan.horaire, echelle);
   p.energie = { production: bilan.energieProduite, consommation: bilan.energieConsommee };
   delete p.prodSansUranium;
@@ -717,7 +718,7 @@ function poids(c: Res): number {
 }
 
 function duree(m: AvecVitesse, cout: Res, diviseur: number, niveau: number, fabrique = 0): number {
-  return (3600 * poids(cout)) / (diviseur * (1 + niveau) * 2 ** fabrique * m.config.vitesseEco);
+  return (3600 * poids(cout)) / (diviseur * (1 + niveau) * 2 ** fabrique * rythmeEco(m.config));
 }
 
 /** Chaque niveau de fabrique moléculaire divise par deux la durée des bâtiments et des unités. */

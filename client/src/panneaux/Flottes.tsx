@@ -1,6 +1,7 @@
 /** Flottes en vol, menaces, et envoi d'une nouvelle flotte. */
 import { useMemo, useState } from 'react';
 import {
+  CAPTURE,
   capaciteCargo,
   capaciteLibre,
   cleCoord,
@@ -14,25 +15,28 @@ import {
   res,
   RESSOURCES,
   total,
+  troupesDe,
   unitesDisponibles,
   URANIUM,
   uraniumMunitions,
   MISSILES,
   VAISSEAUX,
+  valeurUnites,
   vitesseFlotte,
   type Coord,
   type IdRessource,
   type IdVaisseau,
   type Mission,
   type Vaisseaux,
+  rythmeFlotte,
 } from '@moteur';
 import { CompteARebours, LienCoord, NOM_RESSOURCE, Panneau, Progression, TexteRessources, Vide } from '../composants.tsx';
-import { aHeure, coord, duree, heure, nombre, nomPlanete, NOMS_MISSIONS } from '../format.ts';
+import { aHeure, compact, coord, duree, heure, nombre, nomPlanete, NOMS_MISSIONS } from '../format.ts';
 import { Icone } from '../icones.tsx';
 import { stockA, useHorloge, useJeu } from '../jeu.tsx';
 
 export function Flottes() {
-  const { etat, commande, ouvrirEnvoi, ouvrirSimulateur, allerA } = useJeu();
+  const { etat, commande, ouvrirEnvoi, ouvrirSimulateur, ouvrirInterception, allerA } = useJeu();
   const t = useHorloge();
   const notifActive = 'Notification' in window && Notification.permission === 'granted';
 
@@ -76,6 +80,11 @@ export function Flottes() {
                     {aHeure(etat.origineMs, m.arrivee)}
                   </span>
                   <CompteARebours fin={m.arrivee} t={t} />
+                  {m.interceptable && etat.planetes.length > 1 && (
+                    <button className="bouton" onClick={() => ouvrirInterception(m.id)}>
+                      <Icone nom="cible" taille={15} /> Intercepter
+                    </button>
+                  )}
                 </div>
                 {m.vaisseaux && (
                   <div className="flotte-ligne flotte-divination">
@@ -96,6 +105,85 @@ export function Flottes() {
               <Icone nom="cloche" taille={16} /> Me prévenir des attaques par notification
             </button>
           )}
+        </>
+      )}
+
+      {etat.reperees.some((f) => f.echeance > t) && (
+        <>
+          <h3>Flottes repérées</h3>
+          <ul className="liste-flottes detaillee">
+            {etat.reperees
+              .filter((f) => f.echeance > t)
+              .map((f) => (
+                <li key={f.id} className="flotte reperee">
+                  <div className="flotte-ligne">
+                    <span className="flotte-mission">
+                      {NOMS_MISSIONS[f.mission]}
+                      {f.enRetour ? ' (retour)' : ''}
+                    </span>
+                    <span>
+                      <strong>{f.proprietaire}</strong> · {f.origine.nom} <LienCoord c={f.origine.coord} /> {f.enRetour ? '←' : '→'} <LienCoord c={f.cible} />
+                    </span>
+                  </div>
+                  <div className="flotte-ligne">
+                    <span className="texte-faible">
+                      {f.vaisseaux
+                        ? entrees(f.vaisseaux)
+                            .map(([id, n]) => `${nombre(n)} ${VAISSEAUX[id].nom}`)
+                            .join(', ')
+                        : `${nombre(f.nbVaisseaux)} vaisseaux`}
+                      {' · '}
+                      {f.par === 'suivie' ? 'suivie' : 'réseau'}
+                    </span>
+                  </div>
+                  <div className="flotte-ligne">
+                    <span>
+                      Se pose en <LienCoord c={f.lieu} /> {aHeure(etat.origineMs, f.echeance)}
+                    </span>
+                    <CompteARebours fin={f.echeance} t={t} />
+                    {f.interceptable && (
+                      <button className="bouton" onClick={() => ouvrirInterception(f.id)}>
+                        <Icone nom="cible" taille={15} /> Intercepter
+                      </button>
+                    )}
+                  </div>
+                  <Progression debut={f.depart} fin={f.echeance} t={t} couleur="var(--ambre)" />
+                </li>
+              ))}
+          </ul>
+        </>
+      )}
+
+      {etat.occupations.length > 0 && (
+        <>
+          <h3>Occupations</h3>
+          <ul className="liste-flottes detaillee">
+            {etat.occupations.map((o) => (
+              <li key={o.planete} className="flotte reperee">
+                <div className="flotte-ligne">
+                  <span className="flotte-mission">Occupation</span>
+                  <span>
+                    {o.nom} <LienCoord c={o.coord} /> · <strong>{o.proprietaire}</strong>
+                  </span>
+                </div>
+                <div className="flotte-ligne">
+                  <span className="texte-faible">
+                    Garnison :{' '}
+                    {entrees(o.garnison)
+                      .map(([id, n]) => `${nombre(n)} ${VAISSEAUX[id].nom}`)
+                      .join(', ')}
+                  </span>
+                </div>
+                <div className="flotte-ligne">
+                  <span>Capturée {aHeure(etat.origineMs, o.fin)}</span>
+                  <CompteARebours fin={o.fin} t={t} />
+                  <button className="bouton" onClick={() => ouvrirEnvoi({ cible: o.coord, mission: 'stationnement' })}>
+                    <Icone nom="flottes" taille={15} /> Renforcer
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
         </>
       )}
 
@@ -255,7 +343,7 @@ export function EnvoiFlotte() {
   const pct = vitesse / 100;
   const dist = distance(planete.coord, cible);
   const volable = !vide && !seulementTroupes;
-  const dureeAller = volable ? dureeVol(dist, vitesseFlotte(selection, etat.joueur), pct, etat.config.vitesseFlotte) : 0;
+  const dureeAller = volable ? dureeVol(dist, vitesseFlotte(selection, etat.joueur), pct, rythmeFlotte(etat.config)) : 0;
   const carburant = volable ? consommation(selection, dist, pct) : 0;
   const soute = capaciteCargo(selection, etat.joueur.recherches.soutes);
   const troupes = encombrement(selection);
@@ -267,17 +355,24 @@ export function EnvoiFlotte() {
   // Missions possibles selon ce qui se trouve à la cible.
   const occ = occupant(cible);
   const aMoi = occ?.proprietaire === etat.joueur.id;
+  const occupee = etat.planetes.some((p) => p.occupation && cleCoord(p.coord) === cleCoord(cible));
+  const jOccupe = etat.occupations.some((o) => cleCoord(o.coord) === cleCoord(cible));
   const missions = useMemo(() => {
     const m: Mission[] = [];
     if (occ && aMoi) m.push('transport', 'stationnement');
-    if (occ && !aMoi) m.push('attaque', 'espionnage', 'transport');
+    // Sa planète occupée : une attaque bat la garnison et la libère.
+    if (occ && aMoi && occupee) m.push('attaque');
+    // Une planète qu'il occupe : le stationnement renforce la garnison.
+    if (occ && !aMoi && jOccupe) m.push('stationnement');
+    if (occ && !aMoi) m.push('attaque', 'invasion', 'espionnage', 'transport');
     if (!occ) m.push('colonisation');
     if (debrisEn(cible) > 0) m.push('recyclage');
     return m;
-  }, [occ, aMoi, cible, debrisEn]);
+  }, [occ, aMoi, occupee, jOccupe, cible, debrisEn]);
   const missionEffective = mission && missions.includes(mission) ? mission : (missions[0] ?? null);
   // Munitions à l'uranium : en attaque, dès Armement 6.
-  const munitionsPossibles = missionEffective === 'attaque' && etat.joueur.recherches.armement >= URANIUM.armementMunitions;
+  const munitionsPossibles = (missionEffective === 'attaque' || missionEffective === 'invasion') && etat.joueur.recherches.armement >= URANIUM.armementMunitions;
+  const forceDebarquee = valeurUnites(troupesDe(selection));
   const munitions = munitionsPossibles && avecMunitions;
   const uraniumMunitionsEnvoi = munitionsPossibles ? uraniumMunitions(selection) : 0;
 
@@ -288,6 +383,8 @@ export function EnvoiFlotte() {
     : missionEffective === 'espionnage' && !selection.sonde ? 'L’espionnage demande des sondes.'
     : missionEffective === 'colonisation' && !selection.colonisateur ? 'La colonisation demande un colonisateur.'
     : missionEffective === 'recyclage' && !selection.recycleur ? 'Le recyclage demande des recycleurs.'
+    : missionEffective === 'invasion' && forceDebarquee <= 0 ? 'L’invasion demande des troupes au sol.'
+    : missionEffective === 'invasion' && etat.joueur.planetesPrises >= etat.joueur.planetesMax ? 'Aucune place de planète libre (Astrophysique).'
     : troupes > soute ? 'Pas assez de place dans les soutes pour les troupes.'
     : chargeTotale > souteLibre ? 'La cargaison dépasse la place restante dans les soutes.'
     : RESSOURCES.some((r) => cargaison[r] > stock[r]) ? 'Vous n’avez pas tout ce que vous voulez charger.'
@@ -355,9 +452,9 @@ export function EnvoiFlotte() {
                   inputMode="numeric"
                   value={nombres[id] ?? ''}
                   placeholder="0"
-                  onChange={(e) => setNombres({ ...nombres, [id]: e.target.value })}
+                  onChange={(e) => setNombres((n) => ({ ...n, [id]: e.target.value }))}
                 />
-                <button type="button" className="bouton" onClick={() => setNombres({ ...nombres, [id]: String(surPlace[id] ?? 0) })}>
+                <button type="button" className="bouton" onClick={() => setNombres((n) => ({ ...n, [id]: String(surPlace[id] ?? 0) }))}>
                   tous
                 </button>
               </span>
@@ -425,6 +522,11 @@ export function EnvoiFlotte() {
         Vitesse : {vitesse} %
         <input type="range" min={10} max={100} step={10} value={vitesse} onChange={(e) => setVitesse(Number(e.target.value))} />
       </label>
+      {missionEffective === 'invasion' && (
+        <p className="note">
+          Victorieuses, vos troupes occupent la colonie {Math.round(CAPTURE.duree / 3600)} h. Si leur garnison tient, elle est à vous, chaque bâtiment diminué de {CAPTURE.niveauxPerdus} niveaux.
+        </p>
+      )}
       {munitionsPossibles && (
         <label className="option-munitions">
           <input type="checkbox" checked={avecMunitions} onChange={(e) => setAvecMunitions(e.target.checked)} />
@@ -458,6 +560,14 @@ export function EnvoiFlotte() {
             {nombre(chargeTotale + troupes)} / {nombre(soute)}
           </dd>
         </div>
+        {missionEffective === 'invasion' && (
+          <div>
+            <dt>Troupes débarquées</dt>
+            <dd>
+              {compact(forceDebarquee)} · il faut {Math.round(CAPTURE.partForce * 100)} % des bâtiments
+            </dd>
+          </div>
+        )}
         {troupes > 0 && (
           <div>
             <dt>Dont troupes</dt>

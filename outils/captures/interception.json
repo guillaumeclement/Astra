@@ -1,0 +1,13 @@
+[
+  { "ecran": { "largeur": 1440, "hauteur": 900, "mobile": false }, "aller": "http://localhost:8090/", "attente": 9000 },
+  { "js": "[...document.querySelectorAll('.nav-bouton')].find((b) => b.textContent.includes('Flottes')).click()", "attente": 600, "capture": "i1-flottes.png" },
+  { "js": "document.querySelector('.flotte.reperee .bouton').click()", "attente": 500, "capture": "i2-formulaire.png" },
+  { "js": "[...document.querySelectorAll('.choix-vaisseau')].find((l) => l.textContent.includes('Intercepteur')).querySelector('.bouton').click()", "attente": 400, "capture": "i3-pret.png" },
+  { "ecran": { "largeur": 390, "hauteur": 844, "mobile": true }, "js": "0", "attente": 600, "capture": "i4-mobile.png" },
+  { "ecran": { "largeur": 1440, "hauteur": 900, "mobile": false }, "js": "document.querySelector('.bouton-large').click()", "attente": 1500, "capture": "i5-en-vol.png" },
+  { "js": "document.querySelector('.avance .bouton-icone').click()", "attente": 400 },
+  { "js": "(() => { const i = document.querySelector('.avance-panneau input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '20'); i.dispatchEvent(new Event('input', { bubbles: true })); const s = document.querySelector('.avance-panneau select'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'min'); s.dispatchEvent(new Event('change', { bubbles: true })); })()", "attente": 400 },
+  { "js": "document.querySelector('.avance-panneau button[type=submit]').click()", "attente": 6000 },
+  { "js": "[...document.querySelectorAll('.nav-bouton')].find((b) => b.textContent.includes('Messages')).click()", "attente": 1200 },
+  { "js": "[...document.querySelectorAll('.message-entete')].find((e) => e.textContent.includes('interception')).click()", "attente": 800, "capture": "i6-rapport.png" }
+]

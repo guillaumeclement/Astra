@@ -10,7 +10,11 @@ import {
   cleCoord,
   coordDeCle,
   ECHANGEABLES,
+  echeance,
   estInstalle,
+  estPlaneteMere,
+  flottesReperees,
+  interceptable,
   gisementsEn,
   temperatureEn,
   inactifVisible,
@@ -21,7 +25,9 @@ import {
   maxPlanetes,
   mettreAJour,
   nbUnites,
+  placesPrises,
   planeteEn,
+  pointDArrivee,
   protegeDe,
   reliquesSur,
   RESSOURCES,
@@ -39,6 +45,7 @@ import type {
   VueClassement,
   VueEtat,
   VueJoueurPublic,
+  VueReperee,
   VueReseau,
   VueSysteme,
 } from './protocole.ts';
@@ -83,9 +90,26 @@ export function vueEtat(partie: Partie): VueEtat {
         nbVaisseaux: nbUnites(f.vaisseaux),
         ...(f.missiles ? { nbMissiles: nbUnites(f.missiles) } : {}),
         ...(j.recherches.divination >= MAGIE.niveauFlottesHostiles && !f.missiles ? { vaisseaux: { ...f.vaisseaux } } : {}),
+        interceptable: interceptable(f) && !protegeDe(m, j, m.joueurs[f.proprietaire]),
       });
     }
   }
+  const reperees: VueReperee[] = flottesReperees(m, j).map(({ flotte: f, par }) => ({
+    id: f.id,
+    mission: f.mission,
+    proprietaire: m.joueurs[f.proprietaire].nom,
+    par,
+    origine: { coord: m.planetes[f.origine].coord, nom: m.planetes[f.origine].nom },
+    cible: f.cible,
+    enRetour: f.enRetour,
+    depart: f.enRetour ? f.retour - (f.arrivee - f.depart) : f.depart,
+    echeance: echeance(f),
+    lieu: pointDArrivee(m, f),
+    nbVaisseaux: nbUnites(f.vaisseaux),
+    ...((par === 'suivie' || j.recherches.divination >= MAGIE.niveauFlottesHostiles) && !f.missiles ? { vaisseaux: { ...f.vaisseaux } } : {}),
+    interceptable: interceptable(f) && !protegeDe(m, j, m.joueurs[f.proprietaire]),
+  }));
+  reperees.sort((a, b) => a.echeance - b.echeance);
   flottes.sort((a, b) => prochaineEcheance(a) - prochaineEcheance(b));
   menaces.sort((a, b) => a.arrivee - b.arrivee);
 
@@ -126,11 +150,17 @@ export function vueEtat(partie: Partie): VueEtat {
       flottesEnVol: j.flottesEnVol,
       flottesMax: maxFlottes(j),
       planetesMax: maxPlanetes(j),
+      planetesPrises: placesPrises(j),
       messagesNonLus: j.messages.filter((x) => !x.lu).length,
     },
     planetes: planetes.map((p) => ({ ...p, infiltres: [] })),
     flottes,
     menaces,
+    reperees,
+    occupations: j.occupations.map((id) => {
+      const p = m.planetes[id];
+      return { planete: p.id, nom: p.nom, coord: p.coord, proprietaire: m.joueurs[p.proprietaire].nom, fin: p.occupation?.fin ?? m.t, garnison: p.garnison };
+    }),
     reseaux,
     reliques: RESSOURCES.map((r) => {
       const id = m.reliques[r];
@@ -193,6 +223,8 @@ export function vueSysteme(partie: Partie, g: number, s: number): VueSysteme | n
             temperature: planete.temperature,
             proprietaire: vuePublique(partie, m.joueurs[planete.proprietaire]),
             ...(reliquesSur(m, planete).length > 0 ? { reliques: reliquesSur(m, planete) } : {}),
+            ...(estPlaneteMere(m, planete) ? { mere: true as const } : {}),
+            ...(planete.occupation ? { occupant: m.joueurs[planete.occupation.occupant].nom } : {}),
           }
         : null,
       debris: champ ? arrondir(champ) : null,
