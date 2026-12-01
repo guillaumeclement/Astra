@@ -39,7 +39,7 @@ import {
 import { HEURE, JOUR } from '../temps.ts';
 import { reliquesSur } from '../reliques.ts';
 import { lanceurDeSorts } from './profils.ts';
-import { IA } from './reglages.ts';
+import { IA, actif } from './reglages.ts';
 import { type Ctx, enProduction, nbAchetable, noterBesoin } from './contexte.ts';
 import { manaPourRecherche } from './recherches.ts';
 import { acheterEspions } from './corruption.ts';
@@ -177,7 +177,7 @@ function acheterHackers(ctx: Ctx, p: Planete, budget: Res, menace: number): void
   const hostiles = ctx.bot.hackersHostiles + 1;
   if (hostiles > voulu && (hostiles - presents) * prix < enJeu) voulu = hostiles;
   voulu = Math.max(voulu, hackersPourPirater(ctx));
-  const nb = Math.min(voulu - presents, nbAchetable(def.cout, budget, 1));
+  const nb = Math.min(voulu - presents, nbAchetable(def.cout, budget, 1), placesHackers(ctx, p));
   if (nb > 0 && construireUnites(ctx.m, ctx.j.id, p.id, 'hacker', nb).ok) budget.credits -= nb * prix;
 }
 
@@ -296,6 +296,20 @@ export function attente(file: readonly LotChantier[]): number {
   let s = 0;
   for (const lot of file) s += lot.restant * lot.dureeUnitaire;
   return s;
+}
+
+/**
+ * Nombre de hackers qui tiennent encore dans la file du centre d'espionnage, comme pour les autres ateliers
+ * (`IA.attenteAtelierMax`). Les espions et contre-espions, peu nombreux, ne sont pas limités : ils passent
+ * derrière un jour de hackers au plus (avant, derrière des mois). Sans cette limite, un bot riche payait d'avance des hackers qu'il
+ * recevrait dans des mois : au bout de deux ans, 31 bots sur 400 avaient plus d'un jour de formation en file,
+ * 11 plus d'un mois (641 jours pour le pire), et 15 G de crédits y dormaient (le tiers des trésors).
+ */
+function placesHackers(ctx: Ctx, p: Planete): number {
+  if (!actif(ctx.m, ctx.j, 'fileHackers')) return Infinity;
+  const libre = IA.attenteAtelierMax - attente(p.fileEspionnage);
+  if (libre <= 0) return 0;
+  return Math.max(1, Math.floor(libre / dureeUnite(ctx.m, AGENTS.hacker.cout, p.batiments.centreEspionnage, p.batiments.fabriqueMoleculaire)));
 }
 
 /** Nombre d'unités de ce type qui tiennent encore dans la file de leur atelier. */

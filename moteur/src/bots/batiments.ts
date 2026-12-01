@@ -37,8 +37,9 @@ import {
   valeur,
 } from '../economie.ts';
 import { HEURE } from '../temps.ts';
-import { IA } from './reglages.ts';
-import type { Ctx, Projet } from './contexte.ts';
+import { IA, actif } from './reglages.ts';
+import { type Ctx, type Projet, RARES, noterBesoin } from './contexte.ts';
+import { peutVenir } from './logistique.ts';
 import { attente } from './unites.ts';
 import { horsColonisateur } from './colonies.ts';
 import { prixDe, utilite } from './marche.ts';
@@ -92,7 +93,7 @@ export function choisirBatiment(ctx: Ctx, p: Planete): Projet | null {
       return null;
     }
     // Inaccessible pour l'instant (ressource non produite) : on regarde l'option suivante.
-    if (!atteignable(p, cout)) continue;
+    if (!atteignable(ctx, p, cout)) continue;
     // Un bot compétent patiente pour la meilleure option ; un bot faible prend ce qu'il peut payer.
     if (ctx.traits.economie > IA.competencePatiente) return { batiment: id, cout, score };
   }
@@ -149,7 +150,7 @@ export function remplirFile(ctx: Ctx, p: Planete, projet: Projet | null): Res | 
         choix = { id, cout };
         break;
       }
-      if (!atteignable(p, cout)) continue;
+      if (!atteignable(ctx, p, cout)) continue;
       // Le bot compétent l'attend : il en garde le coût de côté et regarde la suite.
       if (ctx.traits.economie > IA.competencePatiente) {
         crediter(garde, cout);
@@ -177,7 +178,7 @@ function projetApres(ctx: Ctx, p: Planete): IdBatiment | null {
   if (!c) return null;
   const b = niveauxPrevus(p);
   const bilan = p.energie.production - p.energie.consommation - energieEnPlus(c.batiment, p.batiments);
-  for (const [id] of classerBatiments(ctx, p, b, bilan, false) ?? []) if (atteignable(p, coutNiveau(BATIMENTS[id], b[id] + 1))) return id;
+  for (const [id] of classerBatiments(ctx, p, b, bilan, false) ?? []) if (atteignable(ctx, p, coutNiveau(BATIMENTS[id], b[id] + 1))) return id;
   return null;
 }
 
@@ -269,6 +270,7 @@ function classerBatiments(ctx: Ctx, p: Planete, b: Record<IdBatiment, number>, b
     if (b[id] < cible) options.push([id, reference * poids]);
   };
   soutien('usineRobotique', Math.floor(mines / 3), 1.3);
+  // (La fabrique demande l'usine robotisée 10, que ce niveau pour trois de mines n'atteint qu'aux mines 30.)
   soutien('fabriqueMoleculaire', mines >= 22 ? 1 + Math.floor((mines - 22) / 4) : 0, 1.5);
   // Chantier : vite au début (jusqu'à la cible du profil), puis au rythme des mines (cible / 20 par niveau de mine).
   soutien('chantierSpatial', Math.max(Math.min(profil.chantierCible, Math.floor(mines / 2)), Math.floor((mines * profil.chantierCible) / 20)), 1.2);
@@ -308,10 +310,25 @@ function classerBatiments(ctx: Ctx, p: Planete, b: Record<IdBatiment, number>, b
     .sort((x, y) => y[1] - x[1]);
 }
 
-function atteignable(p: Planete, cout: Res): boolean {
-  // Les crédits viennent du trésor, que toutes les planètes alimentent : toujours atteignables.
-  for (const r of RESSOURCES) if (r !== 'credits' && cout[r] > p.stock[r] && p.prodParSec[r] <= 0) return false;
-  return true;
+/**
+ * La planète pourra-t-elle payer ce coût ? Ce qu'elle produit, elle l'attend. Le mana et l'uranium qu'elle
+ * ne produit pas (pas de gisement) peuvent venir d'ailleurs : le besoin est noté, une autre planète du bot
+ * l'envoie ou la bourse le vend (voir `approvisionner`), et le bâtiment reste visé tant que la ressource
+ * peut venir. Sans cela, la fabrique moléculaire et le générateur de bouclier, qui demandent de l'uranium,
+ * n'étaient jamais construits hors des gisements : au bout de deux ans, 40 à 59 % des planètes développées
+ * n'avaient pas de fabrique, et leurs bâtiments duraient des centaines d'heures.
+ */
+function atteignable(ctx: Ctx, p: Planete, cout: Res): boolean {
+  let ok = true;
+  for (const r of RESSOURCES) {
+    // Les crédits viennent du trésor, que toutes les planètes alimentent : toujours atteignables.
+    if (r === 'credits' || cout[r] <= p.stock[r] || p.prodParSec[r] > 0) continue;
+    const rare = actif(ctx.m, ctx.j, 'rareBatiments') ? RARES.find((x) => x === r) : undefined;
+    if (!rare) return false;
+    noterBesoin(ctx, p, rare, cout[rare] - p.stock[rare]);
+    if (!peutVenir(ctx, p, rare)) ok = false;
+  }
+  return ok;
 }
 
 /**

@@ -94,7 +94,27 @@ export function recherchesVisees(ctx: Ctx): Ctx['recherches'] {
     candidats.push({ id, score: Math.max(ecart, priorite[id]) + bot.rng.reel() });
   }
   candidats.sort((a, b) => b.score - a.score);
-  return { labo, candidats: candidats.map(({ id }) => ({ id, cout: coutNiveau(RECHERCHES[id], j.recherches[id] + 1) })) };
+  const classes = candidats.map(({ id }) => ({ id, cout: coutNiveau(RECHERCHES[id], j.recherches[id] + 1) }));
+  return { labo, candidats: actif(ctx.m, j, 'recherchesCourtes') ? courtesDabord(ctx, labo, classes) : classes };
+}
+
+/**
+ * Le laboratoire ne mène qu'une recherche à la fois, et chaque niveau dure deux fois plus que le précédent :
+ * la plus en retard sur son objectif peut le prendre des semaines pendant que d'autres, visées elles aussi,
+ * ne demanderaient que quelques heures. Une recherche longue (plus de `IA.rechercheLongue`) passe donc
+ * après celles qui durent `IA.rechercheCourteFacteur` fois moins ; l'ordre du classement vaut pour le reste.
+ * La comparaison se refait à chaque rang, avec la plus courte de celles qui restent.
+ */
+function courtesDabord<T extends { cout: Res }>(ctx: Ctx, labo: Planete, classes: readonly T[]): T[] {
+  const restantes = classes.map((c) => ({ c, duree: dureeRecherche(ctx.m, c.cout, labo.batiments.laboratoire) }));
+  if (restantes.every((x) => x.duree <= IA.rechercheLongue)) return [...classes];
+  const ordre: T[] = [];
+  while (restantes.length > 0) {
+    const courte = Math.min(...restantes.map((x) => x.duree));
+    const i = restantes.findIndex((x) => x.duree <= IA.rechercheLongue || x.duree <= IA.rechercheCourteFacteur * courte);
+    ordre.push(restantes.splice(i, 1)[0].c);
+  }
+  return ordre;
 }
 
 /**

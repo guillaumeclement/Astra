@@ -7,7 +7,7 @@ import { HEURE, JOUR } from '../temps.ts';
 import type { Joueur, Monde } from '../types.ts';
 
 /** Comportements que l'on peut essayer sur la moitié des bots d'un même univers (voir `actif`). */
-export type Comportement = 'simulation' | 'composition' | 'reperage' | 'rancune' | 'defense' | 'objectif' | 'traits' | 'prudence' | 'magieCorrupteur' | 'portail' | 'interception' | 'capture';
+export type Comportement = 'simulation' | 'composition' | 'reperage' | 'rancune' | 'defense' | 'objectif' | 'traits' | 'prudence' | 'magieCorrupteur' | 'portail' | 'interception' | 'capture' | 'rareBatiments' | 'fileHackers' | 'recherchesCourtes';
 
 export const IA = {
   // ── Comportements ─────────────────────────────────────────────────────────
@@ -41,8 +41,19 @@ export const IA = {
    * - capture : avec une place de planète libre, il envahit une colonie développée qu'un rapport lui montre
    *   plutôt que d'en fonder une (voir occupations.ts). Coupé tant qu'il n'est pas mesuré. Libérer ses
    *   propres colonies occupées n'en dépend pas : il le fait toujours.
+   * Trois corrections tirées des parties de deux ans (01/12/2026 : 400 bots, trois graines) :
+   * - rareBatiments : l'uranium (ou le mana) que demande un bâtiment et que la planète ne produit pas, il le
+   *   fait venir d'une autre planète ou de la bourse (voir `atteignable` dans batiments.ts). Avant, 40 à 59 %
+   *   des planètes développées des profils paisibles n'avaient pas de fabrique moléculaire au bout de deux ans ;
+   * - fileHackers : il ne commande pas plus de hackers que `attenteAtelierMax` de formation, comme pour les
+   *   autres ateliers. Avant, 23 à 31 bots sur 400 avaient plus d'un jour de hackers en file (jusqu'à 641
+   *   jours), et 15 G de crédits y dormaient ;
+   * - recherchesCourtes : une recherche de plus de `rechercheLongue` passe après celles, visées elles aussi,
+   *   qui durent `rechercheCourteFacteur` fois moins (voir recherches.ts). Avant, le laboratoire d'un vieux
+   *   bot restait pris 14 à 70 jours (232 pour le pire) par la recherche la plus en retard sur son objectif,
+   *   et celui des corrupteurs par l'Espionnage : leur Informatique restait sous 10.
    */
-  comportements: { simulation: true, composition: false, reperage: true, rancune: true, defense: false, objectif: false, traits: true, prudence: true, magieCorrupteur: true, portail: false, interception: false, capture: false } as Record<
+  comportements: { simulation: true, composition: false, reperage: true, rancune: true, defense: false, objectif: false, traits: true, prudence: true, magieCorrupteur: true, portail: false, interception: false, capture: false, rareBatiments: true, fileHackers: true, recherchesCourtes: true } as Record<
     Comportement,
     boolean
   >,
@@ -68,6 +79,12 @@ export const IA = {
   colonieJoursMax: 5,
   /** Emplacements libres examinés avant de coloniser. */
   candidatsColonie: 12,
+
+  // ── Recherches ────────────────────────────────────────────────────────────
+
+  /** Une recherche plus longue que cela attend que soient faites celles qui durent `rechercheCourteFacteur` fois moins. */
+  rechercheLongue: JOUR,
+  rechercheCourteFacteur: 10,
 
   // ── Unités ────────────────────────────────────────────────────────────────
 

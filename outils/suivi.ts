@@ -4,6 +4,7 @@
 // Ils sont réécrits dans <sortie>/suivi.json à chaque pas, si bien qu'une partie interrompue garde les siens ;
 // la sauvegarde finale va dans <sortie>/partie.json. Rapport : node outils/suivi-rapport.ts <sortie>/suivi.json
 // Usage : node outils/suivi.ts --sortie <dossier> [--bots 2000] [--jours 365] [--graine 1] [--pas 5] [--galaxies 8] [--vitesse-eco 1] [--vitesse-flottes 1]
+//         [--sans <comportements des bots coupés, séparés par des virgules>] (voir IA.comportements)
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -11,6 +12,7 @@ import { classement } from '../moteur/src/classement.ts';
 import { DEFENSES, ECHANGEABLES, IDS_MISSILES, IDS_VAISSEAUX, MISSILES, RESSOURCES, VALEUR, VAISSEAUX, type IdEchangeable, type IdVaisseau, type Res } from '../moteur/src/contenu.ts';
 import { debitActuel, sommeCouts, stockApres, valeur } from '../moteur/src/economie.ts';
 import { IDS_PROFILS } from '../moteur/src/bots/profils.ts';
+import { IA, type Comportement } from '../moteur/src/bots/reglages.ts';
 import { serialiser } from '../moteur/src/sauvegarde.ts';
 import { avancerJusqua } from '../moteur/src/simulation.ts';
 import { JOUR } from '../moteur/src/temps.ts';
@@ -27,8 +29,13 @@ const { values: o } = parseArgs({
     galaxies: { type: 'string', default: '8' },
     'vitesse-eco': { type: 'string', default: '1' },
     'vitesse-flottes': { type: 'string', default: '1' },
+    sans: { type: 'string' },
   },
 });
+for (const c of o.sans?.split(',') ?? []) {
+  if (!Object.hasOwn(IA.comportements, c)) throw new Error(`comportement inconnu : ${c}`);
+  IA.comportements[c as Comportement] = false;
+}
 if (!o.sortie) throw new Error('--sortie <dossier> manquant');
 mkdirSync(o.sortie, { recursive: true });
 const jours = Number(o.jours);
@@ -207,7 +214,7 @@ const m = creerUnivers({
   galaxies: Number(o.galaxies),
   avecJoueur: false,
 });
-console.log(`${m.config.nbBots} bots · ${m.config.galaxies} galaxies · économie ×${m.config.vitesseEco} · flottes ×${m.config.vitesseFlotte} · graine ${m.config.graine} · ${jours} jours, relevé tous les ${pas} jours`);
+console.log(`${m.config.nbBots} bots · ${m.config.galaxies} galaxies · économie ×${m.config.vitesseEco} · flottes ×${m.config.vitesseFlotte} · graine ${m.config.graine} · ${jours} jours, relevé tous les ${pas} jours${o.sans ? ` · sans ${o.sans}` : ''}`);
 const releves: ReturnType<typeof releve>[] = [];
 const debut = performance.now();
 for (let jour = pas; jour <= jours; jour += pas) {
