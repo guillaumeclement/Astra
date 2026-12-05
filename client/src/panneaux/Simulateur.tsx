@@ -13,6 +13,7 @@ import {
   RECHERCHES,
   REGLES,
   res,
+  RESSOURCES,
   simulerCombat,
   SORTS_ALEATOIRES,
   TECHS_COMBAT,
@@ -65,8 +66,8 @@ const techLue = (c: Champs<IdTech>): TechCombat => {
   return t;
 };
 
-/** Ressources qu'on peut saisir pour le défenseur : ce qui se pille, puis les crédits (piratage). */
-const RESSOURCES_CIBLE: IdRessource[] = [...PILLABLES, 'credits'];
+/** Ressources qu'on peut saisir pour le défenseur : ce qui se pille et les crédits (piratage), dans l'ordre du rapport. */
+const RESSOURCES_CIBLE: IdRessource[] = RESSOURCES.filter((k) => k === 'credits' || (PILLABLES as readonly IdRessource[]).includes(k));
 
 export function Simulateur() {
   const { etat, planete, simulation, ouvrirEnvoi } = useJeu();
@@ -87,6 +88,20 @@ export function Simulateur() {
   const [ressD, setRessD] = useState(() => versChamps(r?.ressources));
   const [hackersD, setHackersD] = useState(() => String(r?.agents?.hacker ?? 0));
   const [nbSim, setNbSim] = useState('20');
+  // Unités à l'abri vues par le rapport : elles ne défendent pas, mais le défenseur peut les remettre en position.
+  const abri = Object.entries(r?.abri ?? {}).filter(([, n]) => n >= 1) as [IdVaisseau, number][];
+  const [avecAbri, setAvecAbri] = useState(false);
+  /** Ajoute les unités à l'abri à la flotte du défenseur, ou les en retire. */
+  const compterAbri = (avec: boolean): void => {
+    setAvecAbri(avec);
+    const f = { ...flotteD };
+    for (const [id, n] of abri) {
+      const v = Math.max(0, lire(f[id]) + (avec ? 1 : -1) * Math.floor(n));
+      if (v > 0) f[id] = String(v);
+      else delete f[id];
+    }
+    setFlotteD(f);
+  };
 
   const flotte = versNombres(flotteA);
   const tA = techLue(techA);
@@ -123,7 +138,8 @@ export function Simulateur() {
     if (!VAISSEAUX[id].sort && !VAISSEAUX[id].immuniseMagie) envoutables += n;
   }
   const aPiller = total(pillable(ressources));
-  const manqueSoute = Math.max(0, aPiller - resultat.soute);
+  // Ce que les siphonneurs envoient ne demande pas de soute.
+  const manqueSoute = Math.max(0, aPiller - resultat.soute - resultat.siphon);
   const cargosEnPlus = Math.ceil(manqueSoute / capaciteCargo({ cargo: 1 }, tA.soutes));
   const recycleurs = Math.ceil(total(resultat.debris) / capaciteCargo({ recycleur: 1 }, tA.soutes));
   const gains = valeur(resultat.butin) + resultat.pirates;
@@ -189,16 +205,26 @@ export function Simulateur() {
           <h4>Ressources</h4>
           <div className="sim-ressources">
             {RESSOURCES_CIBLE.map((k) => (
-              <label key={k} className={`champ-court res-${k}`} title={NOM_RESSOURCE[k]}>
-                <Icone nom={ICONE_RESSOURCE[k]} taille={14} />
-                <input type="number" min={0} inputMode="numeric" value={ressD[k] ?? ''} placeholder="0" onChange={(e) => setRessD({ ...ressD, [k]: e.target.value })} />
+              <label key={k} className="champ-court" title={NOM_RESSOURCE[k]}>
+                <span className={`sim-icone res-${k}`}>
+                  <Icone nom={ICONE_RESSOURCE[k]} taille={14} />
+                </span>
+                <input className={`res-${k}`} type="number" min={0} inputMode="numeric" value={ressD[k] ?? ''} placeholder="0" onChange={(e) => setRessD({ ...ressD, [k]: e.target.value })} />
               </label>
             ))}
           </div>
           <h4 className="sim-envoutables" title="Unités de la flotte qu'un envoûteur peut retourner : ni défenses, ni lanceurs de sorts, ni unités immunisées">
             Envoûtables <strong>{nombre(envoutables)}</strong>
           </h4>
-          <h4>Flotte</h4>
+          <div className="sim-titre-liste">
+            <h4>Flotte</h4>
+            {abri.length > 0 && (
+              <label className="option-abri" title="Compter les unités à l'abri du rapport dans la flotte du défenseur">
+                <input type="checkbox" checked={avecAbri} onChange={(e) => compterAbri(e.target.checked)} />
+                <Icone nom="hangar" taille={14} /> À l'abri +{nombre(abri.reduce((s, [, n]) => s + Math.floor(n), 0))}
+              </label>
+            )}
+          </div>
           <TableUnites ids={IDS_VAISSEAUX} champs={flotteD} surChange={setFlotteD} />
           <h4>Défenses</h4>
           <TableUnites ids={IDS_DEFENSES} champs={defensesD} surChange={setDefensesD} />
@@ -240,7 +266,7 @@ export function Simulateur() {
                 <div>
                   <dt>Soute</dt>
                   <dd className={manqueSoute > 0 ? 'pertes' : ''}>
-                    {compact(resultat.soute)} / {compact(aPiller)}
+                    {compact(resultat.soute + resultat.siphon)} / {compact(aPiller)}
                     {manqueSoute > 0 && ` · +${nombre(cargosEnPlus)} cargos`}
                   </dd>
                 </div>
@@ -440,6 +466,8 @@ function titreEtape(e: EtapeCombat): string {
       return 'Envoûtements';
     case 'kamikazes':
       return 'Mages kamikazes';
+    case 'leurres':
+      return 'Leurres';
     case 'round':
       return `Round ${e.round}`;
     case 'martyrs':
@@ -457,6 +485,11 @@ function Etape({ e, avant }: { e: EtapeCombat; avant: EtapeCombat | null }) {
         {e.dome !== undefined && (
           <span className="texte-faible">
             <Icone nom="dome" taille={13} /> {compact(e.dome)} arrêtés
+          </span>
+        )}
+        {e.leurres !== undefined && (
+          <span className="texte-faible">
+            <Icone nom="masque" taille={13} /> leurres {nombre(e.leurres.attaquant)} / {nombre(e.leurres.defenseur)}
           </span>
         )}
       </div>
@@ -505,12 +538,16 @@ function notesMagie(d: DerouleSimule): string[] {
     if (k > 0) out.push(`Exorcistes ${nom(camp)} : ${nombre(k)} kamikaze${k > 1 ? 's' : ''} bloqué${k > 1 ? 's' : ''}`);
     const x = m.exorcismes[camp];
     if (x > 0) out.push(`Exorcistes ${nom(camp)} : ${nombre(x)} envoûtement${x > 1 ? 's' : ''} annulé${x > 1 ? 's' : ''}`);
+    const au = m.aura?.[camp] ?? 0;
+    if (au > 0) out.push(`Aura des maîtres ${nom(camp)} : sorts +${Math.round(au * 100)} %`);
     const inv = m.invocation?.[camp] ?? 0;
     if (inv > 0) out.push(`Invocation ${nom(camp)} : attaque ${facteur(inv)}`);
     const eg = m.egide?.[camp] ?? 0;
     if (eg > 0) out.push(`Égide ${nom(camp)} : ${nombre(eg)} dégâts absorbables au premier round, ${nombre(m.absorbeEgide?.[camp] ?? 0)} arrêtés en tout`);
     const dm = m.degatsMagiques?.[camp] ?? 0;
     if (dm > 0) out.push(`Mages offensifs ${nom(camp)} : ${nombre(dm)} dégâts magiques`);
+    const le = m.leurres?.[camp] ?? 0;
+    if (le > 0) out.push(`Leurres ${nom(camp)} : ${nombre(le)}, ${nombre(m.leurresTouches?.[camp] ?? 0)} touchés`);
   }
   return out;
 }

@@ -10,9 +10,10 @@
  * - Débris : `REGLES.tauxDebris` du coût des unités mobiles détruites, crédits
  *   exceptés (pas des défenses, pas des unités passées à l'adversaire).
  * - Butin (si l'attaquant gagne) : `REGLES.tauxPillage` des ressources
- *   pillables, dans la limite de la soute libre des survivants.
- * - Piratage : avec plus de hackers que le défenseur, `REGLES.tauxPiratage` de
- *   ses crédits, quelle que soit l'issue.
+ *   pillables, dans la limite de la soute libre des survivants et de ce que
+ *   leurs siphonneurs envoient sans soute.
+ * - Piratage : avec des hackers plus forts que ceux du défenseur (leur nombre, bonifié par la
+ *   Cryptographie), `REGLES.tauxPiratage` de ses crédits, quelle que soit l'issue.
  *
  * Sans unité magique, un combat est entièrement déterministe : une seule
  * simulation suffit. Avec, on fait la moyenne de `simulations` tirages.
@@ -20,12 +21,12 @@
 import { Rng } from './aleatoire.ts';
 import { combattre, groupesCombat, type EtapeCombat, type NiveauxMagie } from './combat.ts';
 import { DEFENSES, PILLABLES, REGLES, RESSOURCES, SORTS_ALEATOIRES, URANIUM, VAISSEAUX, res, type IdDefense, type IdRecherche, type IdUnite, type IdVaisseau, type Res } from './contenu.ts';
-import { ajouterDebrisDe, capaciteLibre, pillable, total, uraniumMunitions, valeur } from './economie.ts';
+import { ajouterDebrisDe, capaciteLibre, capaciteSiphon, facteurCryptographie, pillable, total, uraniumMunitions, valeur } from './economie.ts';
 import type { Camp, Defenses, JournalMagie, Joueur, Vaisseaux } from './types.ts';
 
 /** Technologies qui comptent dans un combat. */
-export type TechCombat = Pick<Record<IdRecherche, number>, 'armement' | 'bouclier' | 'blindage' | 'entrainementMystique' | 'arcanes' | 'soutes'>;
-export const TECHS_COMBAT = ['armement', 'bouclier', 'blindage', 'entrainementMystique', 'arcanes', 'soutes'] as const satisfies readonly (keyof TechCombat)[];
+export type TechCombat = Pick<Record<IdRecherche, number>, 'armement' | 'bouclier' | 'blindage' | 'entrainementMystique' | 'arcanes' | 'soutes' | 'cryptographie'>;
+export const TECHS_COMBAT = ['armement', 'bouclier', 'blindage', 'entrainementMystique', 'arcanes', 'soutes', 'cryptographie'] as const satisfies readonly (keyof TechCombat)[];
 
 export interface CampSimule {
   tech: TechCombat;
@@ -84,6 +85,8 @@ export interface ResultatSimulation {
   pirates: number;
   /** Soute libre des survivants de l'attaquant, en moyenne. */
   soute: number;
+  /** Butin que ses siphonneurs survivants peuvent envoyer sans soute, en moyenne. */
+  siphon: number;
   /** Bonus d'attaque des munitions de chaque camp (0 à 0,2). */
   munitions: Record<Camp, number>;
   deroules: DerouleSimule[];
@@ -122,6 +125,7 @@ export function simulerCombat(e: EntreeSimulation): ResultatSimulation {
   const butin = res();
   let rounds = 0;
   let soute = 0;
+  let siphon = 0;
   const deroules: DerouleSimule[] = [];
 
   for (let i = 0; i < n; i++) {
@@ -150,11 +154,13 @@ export function simulerCombat(e: EntreeSimulation): ResultatSimulation {
       }
     }
     const place = capaciteLibre(survivants, a.tech.soutes);
+    const siphonneurs = capaciteSiphon(survivants, a.tech.arcanes);
     soute += place;
+    siphon += siphonneurs;
     if (r.vainqueur === 'attaquant') {
       const dispo = pillable(d.ressources);
       const t = total(dispo);
-      const part = t > 0 ? Math.min(1, place / t) : 0;
+      const part = t > 0 ? Math.min(1, (place + siphonneurs) / t) : 0;
       for (const k of PILLABLES) butin[k] += Math.floor(dispo[k] * part);
     }
   }
@@ -183,8 +189,9 @@ export function simulerCombat(e: EntreeSimulation): ResultatSimulation {
     pertes: { attaquant: moyenne(pertes.attaquant), defenseur: moyenne(pertes.defenseur) },
     debris,
     butin,
-    pirates: a.hackers > d.hackers ? Math.floor(d.ressources.credits * REGLES.tauxPiratage) : 0,
+    pirates: a.hackers * facteurCryptographie(a.tech.cryptographie) > d.hackers * facteurCryptographie(d.tech.cryptographie) ? Math.floor(d.ressources.credits * REGLES.tauxPiratage) : 0,
     soute: moyenne(soute),
+    siphon: moyenne(siphon),
     munitions: { attaquant: bonusA, defenseur: bonusD },
     deroules,
   };

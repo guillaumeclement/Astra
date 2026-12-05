@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CAPTURE, res } from '../src/contenu.ts';
 import { abriter, construireBatiment, envoyerFlotte, lancerRecherche, sortir, type Resultat } from '../src/commandes.ts';
-import { recalculer } from '../src/economie.ts';
+import { recalculer, richesse } from '../src/economie.ts';
 import { creerJoueur, creerPlanete, emplacementLibre, installerPlanetePrincipale, maxPlanetes, placesPrises, planifier } from '../src/monde.ts';
 import { forceRequise, pointsDesBatiments, valeurBatiments } from '../src/occupation.ts';
 import { avancerJusqua } from '../src/simulation.ts';
@@ -262,4 +262,20 @@ test('capture : si l’occupant ou le propriétaire disparaît, l’occupation e
   assert.deepEqual(t.j.occupations, []);
   assert.equal((t.p.vaisseaux.infanterie ?? 0) - troupesAvant, 500, 'la garnison rentre sur la planète mère de l’occupant');
   assert.equal(t.colonie.detruite, true);
+});
+
+test('capture : la colonie garde son forage, son enrichissement perd 2 niveaux comme un autre bâtiment', () => {
+  const s = scene();
+  const { m, j, colonie } = s;
+  envahir(s);
+  // Bâtis pendant l'occupation : la force à débarquer se compte à l'arrivée.
+  colonie.gisements = { mana: 0, uranium: 0 };
+  Object.assign(colonie.batiments, { forageMana: 1, puitsMana: 16, enrichissement: 3 });
+  recalculer(m, colonie);
+  assert.ok(Math.abs(richesse('mana', colonie) - 0.55) < 1e-9);
+  avancerJusqua(m, colonie.occupation!.fin);
+  assert.equal(colonie.proprietaire, j.id);
+  assert.deepEqual([colonie.batiments.forageMana, colonie.batiments.puitsMana, colonie.batiments.enrichissement], [1, 14, 1]);
+  assert.ok(Math.abs(richesse('mana', colonie) - 0.35) < 1e-9);
+  assert.ok(colonie.prodParSec.mana > 0, 'le puits produit encore');
 });

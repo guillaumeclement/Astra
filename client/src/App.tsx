@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { RESSOURCES } from '@moteur';
 import { Astre, ICONE_RESSOURCE, NOM_RESSOURCE } from './composants.tsx';
-import { compact, debit, nombre } from './format.ts';
+import { compact, debit, duree, nombre } from './format.ts';
 import { ControlesGalaxie, FondGalaxie } from './galaxie/Galaxie.tsx';
 import { PanneauSysteme } from './galaxie/Systeme.tsx';
 import { Garde, PanneauEnErreur } from './garde.tsx';
@@ -18,6 +18,7 @@ import { EnvoiFlotte, Flottes } from './panneaux/Flottes.tsx';
 import { Simulateur } from './panneaux/Simulateur.tsx';
 import { Messages } from './panneaux/Messages.tsx';
 import { Interception } from './panneaux/Interception.tsx';
+import { Assaut } from './panneaux/Assaut.tsx';
 import { Portail } from './panneaux/Portail.tsx';
 import { SectionMissiles } from './panneaux/Missiles.tsx';
 import { Statistiques } from './panneaux/Statistiques.tsx';
@@ -81,6 +82,9 @@ export function App() {
     case 'interception':
       contenu = <Interception key={planete.id} />;
       break;
+    case 'assaut':
+      contenu = <Assaut key={planete.id} />;
+      break;
     case 'classement':
       contenu = <Classement />;
       break;
@@ -105,7 +109,7 @@ export function App() {
         <BarreHaute />
         <nav className="navigation" aria-label="Navigation principale">
           {NAVIGATION.map((n) => {
-            const actif = vue === n.vue || ((vue === 'envoi' || vue === 'simulateur' || vue === 'portail' || vue === 'interception') && n.vue === 'flottes');
+            const actif = vue === n.vue || ((vue === 'envoi' || vue === 'simulateur' || vue === 'portail' || vue === 'interception') && n.vue === 'flottes') || (vue === 'assaut' && n.vue === 'classement');
             const badge = n.vue === 'messages' ? etat.joueur.messagesNonLus : n.vue === 'flottes' ? etat.menaces.length : 0;
             return (
               <button key={n.vue} className={`nav-bouton ${actif ? 'actif' : ''}`} aria-current={actif ? 'page' : undefined} onClick={() => ouvrir(n.vue)}>
@@ -172,6 +176,11 @@ function BarreHaute() {
       </div>
       <div className="barre-actions">
         {!connecte && <span className="hors-ligne">Hors ligne</span>}
+        <span className="temps-jeu" title="Temps de jeu de la partie">
+          <Icone nom="horloge" taille={16} />
+          {duree(Math.floor(t))}
+        </span>
+        <Pause />
         <AvanceRapide />
         {etat.menaces.length > 0 && (
           <button className="alerte-menace" onClick={() => allerA('flottes')}>
@@ -180,6 +189,24 @@ function BarreHaute() {
         )}
       </div>
     </header>
+  );
+}
+
+/** Pause : le temps de jeu s'arrête ; le bouton reste allumé tant qu'elle dure. */
+function Pause() {
+  const { etat, avance, mettreEnPause } = useJeu();
+  const pause = etat.pause;
+  return (
+    <button
+      className={`bouton-icone ${pause ? 'pause-active' : ''}`}
+      title={pause ? 'Reprendre' : 'Pause'}
+      aria-pressed={pause}
+      disabled={avance !== null}
+      onClick={() => void mettreEnPause(!pause)}
+    >
+      <Icone nom={pause ? 'lecture' : 'pause'} />
+      {pause && <span>Pause</span>}
+    </button>
   );
 }
 
@@ -193,26 +220,25 @@ function AvanceRapide() {
   const [duree, setDuree] = useState(1);
   const [unite, setUnite] = useState<'min' | 'h'>('h');
   const heures = unite === 'min' ? duree / 60 : duree;
-  if (avance !== null) {
-    return (
-      <span className="avance-en-cours" role="status">
-        <Icone nom="avance" taille={18} /> {Math.round(avance * 100)} %
-      </span>
-    );
-  }
+  const enCours = avance !== null;
   const valide = heures > 0 && heures <= AVANCE_MAX;
+  // Le panneau reste ouvert après une avance (pour en enchaîner plusieurs) : seul le bouton le referme.
   return (
     <div className="avance">
-      <button className="bouton-icone" title="Avance rapide" aria-expanded={ouvert} onClick={() => setOuvert((o) => !o)}>
-        <Icone nom="avance" />
-      </button>
+      {enCours ?
+        <span className="avance-en-cours" role="status">
+          <Icone nom="avance" taille={18} /> {Math.round(avance * 100)} %
+        </span>
+      : <button className="bouton-icone" title="Avance rapide" aria-expanded={ouvert} onClick={() => setOuvert((o) => !o)}>
+          <Icone nom="avance" />
+        </button>
+      }
       {ouvert && (
         <form
           className="avance-panneau"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!valide) return;
-            setOuvert(false);
+            if (!valide || enCours) return;
             void avancerTemps(heures);
           }}
         >
@@ -230,7 +256,7 @@ function AvanceRapide() {
             <option value="min">min</option>
             <option value="h">h</option>
           </select>
-          <button className="bouton bouton-principal" type="submit" disabled={!valide}>
+          <button className="bouton bouton-principal" type="submit" disabled={!valide || enCours}>
             Avancer
           </button>
         </form>

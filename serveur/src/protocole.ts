@@ -51,6 +51,8 @@ export interface VueFlotte {
   arrivee: number;
   retour: number;
   enRetour: boolean;
+  /** Elle fait partie de l'assaut de cette coalition. */
+  coalition?: number;
 }
 
 /** Flotte étrangère en route vers une de nos planètes. */
@@ -69,6 +71,8 @@ export interface VueMenace {
   nbMissiles?: number;
   /** On peut envoyer une flotte l'intercepter (ni missiles ni sondes, ni joueur sous protection). */
   interceptable: boolean;
+  /** Elle fait partie d'un assaut groupé : toutes ses flottes arrivent ensemble et livrent un seul combat. */
+  coalition?: number;
 }
 
 /**
@@ -114,12 +118,45 @@ export interface VueRelique {
   ressource: IdRessource;
   planete: { id: number; nom: string; coord: Coord } | null;
   detenteur: { id: number; nom: string; statut: StatutJoueur } | null;
+  /** Date à laquelle elle est arrivée sur cette planète. */
+  depuis: number;
+}
+
+/**
+ * Coalition contre le détenteur d'une relique : l'appel, les flottes promises et l'assaut en cours sont
+ * publics ; le rapport partagé n'est montré qu'à ses membres.
+ */
+export interface VueCoalition {
+  id: number;
+  chef: { id: number; nom: string; statut: StatutJoueur };
+  planete: { id: number; nom: string; coord: Coord };
+  detenteur: { id: number; nom: string; statut: StatutJoueur };
+  reliques: IdRessource[];
+  /** Sans assaut d'ici là, l'appel se ferme. */
+  expire: number;
+  /** Flottes promises : leur nombre et leur valeur. */
+  promesses: number;
+  promis: number;
+  /** La promesse du joueur : sa planète de départ et la valeur des unités promises. */
+  maPromesse: { planete: number; valeur: number } | null;
+  membre: boolean;
+  /** Assaut en cours : date du combat, flottes en route et leur valeur. */
+  rendezVous: number | null;
+  enRoute: number;
+  valeurEnRoute: number;
+  /** Membres : date du dernier rapport partagé et valeur qu'il montre en position (unités et défenses). */
+  rapport: { t: number; valeur: number } | null;
+  /** Appel fermé : aucun autre sur cette planète avant cette date. */
+  repos: number | null;
 }
 
 export interface VueEtat {
   version: number;
   t: number;
+  /** En pause : celle qu'aurait la partie si elle reprenait maintenant. */
   origineMs: number;
+  /** Jeu en pause : la date de jeu ne bouge plus. */
+  pause: boolean;
   config: ConfigMonde;
   joueur: {
     id: number;
@@ -152,6 +189,7 @@ export interface VueEtat {
   occupations: { planete: number; nom: string; coord: Coord; proprietaire: string; fin: number; garnison: Vaisseaux }[];
   reseaux: VueReseau[];
   reliques: VueRelique[];
+  coalitions: VueCoalition[];
 }
 
 /** Toute la galaxie en une fois (≈ 100 Ko pour 1000 joueurs) : pour la carte. */
@@ -271,6 +309,13 @@ export type Commande =
   /** Saut de portail vers une autre planète du joueur : unités et ressources passent à l'instant, contre des crédits. */
   | { action: 'portail'; planete: number; destination: number; unites: Vaisseaux; ressources: Partial<Res> }
   | { action: 'interception'; planete: number; flotte: number; vaisseaux: Vaisseaux }
+  /** Coalition : ouvrir un appel sur une planète à relique (`cible` : son identifiant). */
+  | { action: 'appel'; cible: number }
+  /** Promettre à une coalition des unités d'une de ses planètes, ou retirer sa promesse. */
+  | { action: 'promesse'; coalition: number; planete: number; vaisseaux: Vaisseaux }
+  | { action: 'retraitPromesse'; coalition: number }
+  /** Envoyer une flotte à l'assaut : avec `delai` (secondes), le chef le lance ; sans, elle rejoint celui qui est en route. */
+  | { action: 'assaut'; coalition: number; planete: number; vaisseaux: Vaisseaux; delai?: number; munitions?: boolean }
   | { action: 'sortie'; planete: number }
   | { action: 'corrompre'; planete: number; cible: Coord; nb: number }
   | { action: 'rappelReseau'; reseau: number }

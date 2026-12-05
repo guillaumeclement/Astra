@@ -56,6 +56,22 @@ test('les reliques apparaissent au jour 3, une par bot, sur leur planète princi
   assert.equal(m.stats.reliquesPlacees, RESSOURCES.length);
 });
 
+test('à leur apparition, le joueur reçoit un message qui dit ce que font les reliques et comment les prendre, une seule fois', () => {
+  const m = creerUnivers({ ...RYTHME_1, nbBots: 12, galaxies: 1, avecJoueur: true, graine: 5 });
+  const annonces = (): number => m.joueurs[0].messages.filter((x) => x.type === 'info' && x.titre === 'Les reliques sont apparues').length;
+  avancerJusqua(m, RELIQUES.apparition - 1);
+  assert.equal(annonces(), 0);
+  avancerJusqua(m, RELIQUES.apparition);
+  assert.equal(annonces(), 1);
+  const message = m.joueurs[0].messages.find((x) => x.type === 'info' && x.titre === 'Les reliques sont apparues');
+  assert.ok(message?.type === 'info' && message.texte.includes('+25 %') && message.texte.includes('+50 %') && message.texte.includes('gagnez un combat'));
+  // Une relique qui réapparaît chez un autre bot (son détenteur a quitté l'univers) n'est pas annoncée de nouveau.
+  supprimerJoueur(m, m.joueurs[m.planetes[m.reliques.metal!].proprietaire]);
+  avancerJusqua(m, m.t + 2 * JOUR);
+  assert.ok(m.reliques.metal !== null);
+  assert.equal(annonces(), 1);
+});
+
 test('une relique donne +25 % de production de sa ressource à toutes les planètes du détenteur, +50 % sur tout avec les sept', () => {
   const m = mondeVide();
   const j = m.joueurs[0];
@@ -127,6 +143,27 @@ test('une planète vide perd sa relique au premier vaisseau ; un combat perdu ne
   const f2 = m.flottes.get(idFlotte(envoyerFlotte(m, 0, pa.id, pb.coord, 'attaque', { sonde: 1 })))!;
   avancerJusqua(m, f2.arrivee);
   assert.equal(m.reliques.mana, pa.id, 'rien en position : une sonde suffit');
+});
+
+test('un rapport d’espionnage montre les reliques que porte la planète', () => {
+  const m = mondeVide();
+  const pa = m.planetes[0];
+  const { p: pb } = botVoisin(m, pa);
+  const { p: pc } = botVoisin(m, pa);
+  donner(m, 'cristal', pb);
+  donner(m, 'mana', pb);
+  pa.vaisseaux = { sonde: 10 };
+  pa.stock.hydrogene = 1e6;
+  const versB = m.flottes.get(idFlotte(envoyerFlotte(m, 0, pa.id, pb.coord, 'espionnage', { sonde: 5 })))!;
+  const versC = m.flottes.get(idFlotte(envoyerFlotte(m, 0, pa.id, pc.coord, 'espionnage', { sonde: 5 })))!;
+  avancerJusqua(m, Math.max(versB.arrivee, versC.arrivee));
+  assert.deepEqual(m.joueurs[0].rapports.get(pb.id)?.reliques, ['cristal', 'mana']);
+  const message = m.joueurs[0].messages.find((x) => x.type === 'espionnage' && x.planete === pb.nom && x.coord.p === pb.coord.p);
+  assert.ok(message?.type === 'espionnage' && message.rapport);
+  assert.deepEqual(message.rapport.reliques, ['cristal', 'mana']);
+  // Sans relique, le rapport n'en dit rien.
+  const sans = m.joueurs[0].rapports.get(pc.id);
+  assert.ok(sans && !('reliques' in sans));
 });
 
 test('détenir une relique retire la protection des débutants', () => {

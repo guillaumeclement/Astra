@@ -11,6 +11,7 @@
  *   POST /api/messages/lus         { ids: number[] } ou { tous: true }
  *   POST /api/commande             voir `Commande` dans protocole.ts
  *   POST /api/avancer              { heures: number } : avance rapide (répond une fois le temps rattrapé)
+ *   POST /api/pause                { actif: boolean } : arrête ou relance l'horloge du jeu
  *   GET  /api/flux                 signaux : l'interface recharge l'état quand la version change
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -61,6 +62,8 @@ export function creerApi(partie: Partie): (req: IncomingMessage, res: ServerResp
             return json(res, partie.commande(corps as Commande));
           case '/api/avancer':
             return json(res, await partie.avancerDe(Number((corps as { heures?: unknown } | null)?.heures)));
+          case '/api/pause':
+            return json(res, partie.mettreEnPause((corps as { actif?: unknown } | null)?.actif === true));
           case '/api/messages/lus': {
             const c = corps as { ids?: unknown; tous?: unknown };
             const ids = Array.isArray(c?.ids) ? c.ids.filter((x): x is number => Number.isSafeInteger(x)) : [];

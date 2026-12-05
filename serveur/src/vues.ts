@@ -13,9 +13,16 @@ import {
   echeance,
   estInstalle,
   estPlaneteMere,
+  flottesDAssaut,
+  membreDe,
+  DEFENSES,
+  VAISSEAUX,
+  sommeCouts,
+  valeur,
   flottesReperees,
   interceptable,
   gisementsEn,
+  richesse,
   temperatureEn,
   inactifVisible,
   MAGIE,
@@ -43,6 +50,7 @@ import type {
   VueBourse,
   VueCarte,
   VueClassement,
+  VueCoalition,
   VueEtat,
   VueJoueurPublic,
   VueReperee,
@@ -77,6 +85,7 @@ export function vueEtat(partie: Partie): VueEtat {
         arrivee: f.arrivee,
         retour: f.retour,
         enRetour: f.enRetour,
+        ...(f.coalition !== undefined ? { coalition: f.coalition } : {}),
       });
     } else if (!f.enRetour && cible?.proprietaire === j.id) {
       menaces.push({
@@ -91,6 +100,7 @@ export function vueEtat(partie: Partie): VueEtat {
         ...(f.missiles ? { nbMissiles: nbUnites(f.missiles) } : {}),
         ...(j.recherches.divination >= MAGIE.niveauFlottesHostiles && !f.missiles ? { vaisseaux: { ...f.vaisseaux } } : {}),
         interceptable: interceptable(f) && !protegeDe(m, j, m.joueurs[f.proprietaire]),
+        ...(f.coalition !== undefined ? { coalition: f.coalition } : {}),
       });
     }
   }
@@ -102,7 +112,7 @@ export function vueEtat(partie: Partie): VueEtat {
     origine: { coord: m.planetes[f.origine].coord, nom: m.planetes[f.origine].nom },
     cible: f.cible,
     enRetour: f.enRetour,
-    depart: f.enRetour ? f.retour - (f.arrivee - f.depart) : f.depart,
+    depart: f.enRetour ? f.retour - (f.trajet ?? f.arrivee - f.depart) : f.depart,
     echeance: echeance(f),
     lieu: pointDArrivee(m, f),
     nbVaisseaux: nbUnites(f.vaisseaux),
@@ -136,6 +146,7 @@ export function vueEtat(partie: Partie): VueEtat {
     version: partie.version,
     t: m.t,
     origineMs: partie.origineMs,
+    pause: partie.enPause,
     config: m.config,
     joueur: {
       id: j.id,
@@ -165,11 +176,52 @@ export function vueEtat(partie: Partie): VueEtat {
     reliques: RESSOURCES.map((r) => {
       const id = m.reliques[r];
       const p = id === null ? null : m.planetes[id];
-      if (!p) return { ressource: r, planete: null, detenteur: null };
+      if (!p) return { ressource: r, planete: null, detenteur: null, depuis: m.t };
       const d = m.joueurs[p.proprietaire];
-      return { ressource: r, planete: { id: p.id, nom: p.nom, coord: { ...p.coord } }, detenteur: { id: d.id, nom: d.nom, statut: statut(partie, d) } };
+      return { ressource: r, planete: { id: p.id, nom: p.nom, coord: { ...p.coord } }, detenteur: { id: d.id, nom: d.nom, statut: statut(partie, d) }, depuis: m.reliquesDepuis[r] };
     }),
+    coalitions: vueCoalitions(partie),
   };
+}
+
+/**
+ * Les coalitions telles que tous les voient. La vue ne modifie rien : celles que le moteur n'a pas encore
+ * retirées (relique partie, repos fini) sont simplement laissées de côté.
+ */
+function vueCoalitions(partie: Partie): VueCoalition[] {
+  const m = partie.monde;
+  const moi = partie.joueurId;
+  const public_ = (id: number): VueCoalition['chef'] => ({ id, nom: m.joueurs[id].nom, statut: statut(partie, m.joueurs[id]) });
+  const vues: VueCoalition[] = [];
+  for (const c of m.coalitions) {
+    const p = m.planetes[c.planete];
+    const reliques = p && !p.detruite && p.proprietaire === c.detenteur ? reliquesSur(m, p) : [];
+    if (reliques.length === 0 || (c.repos !== null && m.t >= c.repos)) continue;
+    const enRoute = c.rendezVous !== null && c.rendezVous > m.t ? flottesDAssaut(m, c) : [];
+    const mienne = c.promesses.find((x) => x.joueur === moi);
+    const membre = membreDe(c, moi);
+    vues.push({
+      id: c.id,
+      chef: public_(c.chef),
+      planete: { id: p.id, nom: p.nom, coord: { ...p.coord } },
+      detenteur: public_(c.detenteur),
+      reliques,
+      expire: c.expire,
+      promesses: c.promesses.length,
+      promis: c.promesses.reduce((s, x) => s + x.valeur, 0),
+      maPromesse: mienne ? { planete: mienne.planete, valeur: mienne.valeur } : null,
+      membre,
+      rendezVous: enRoute.length > 0 ? c.rendezVous : null,
+      enRoute: enRoute.length,
+      valeurEnRoute: enRoute.reduce((s, f) => s + valeur(sommeCouts(f.vaisseaux, VAISSEAUX)), 0),
+      rapport:
+        membre && c.repos === null && c.rapport?.vaisseaux && c.rapport.defenses ?
+          { t: c.rapport.t, valeur: valeur(sommeCouts(c.rapport.vaisseaux, VAISSEAUX)) + valeur(sommeCouts(c.rapport.defenses, DEFENSES)) }
+        : null,
+      repos: c.repos,
+    });
+  }
+  return vues;
 }
 
 function prochaineEcheance(f: { enRetour: boolean; arrivee: number; retour: number }): number {
@@ -228,7 +280,8 @@ export function vueSysteme(partie: Partie, g: number, s: number): VueSysteme | n
           }
         : null,
       debris: champ ? arrondir(champ) : null,
-      gisements: planete ? planete.gisements : gisementsEn(m.config.graine, coord),
+      // Forage et enrichissement compris : un gisement foré se voit comme un autre.
+      gisements: planete ? { mana: richesse('mana', planete), uranium: richesse('uranium', planete) } : gisementsEn(m.config.graine, coord),
       temperature: planete ? planete.temperature : temperatureEn(m.config.graine, coord),
     });
   }

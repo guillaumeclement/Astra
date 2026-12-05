@@ -26,6 +26,7 @@ import {
   debiter,
   dureeUnite,
   entrees,
+  facteurCryptographie,
   formeParMaitres,
   multiplier,
   placesOccupees,
@@ -38,9 +39,9 @@ import {
 } from '../economie.ts';
 import { HEURE, JOUR } from '../temps.ts';
 import { reliquesSur } from '../reliques.ts';
-import { lanceurDeSorts } from './profils.ts';
+import { gardeMagique } from './profils.ts';
 import { IA, actif } from './reglages.ts';
-import { type Ctx, enProduction, nbAchetable, noterBesoin } from './contexte.ts';
+import { type Ctx, enProduction, hackersPourSurclasser, nbAchetable, noterBesoin } from './contexte.ts';
 import { manaPourRecherche } from './recherches.ts';
 import { acheterEspions } from './corruption.ts';
 import { peutVenir } from './logistique.ts';
@@ -97,7 +98,7 @@ export function acheterUnites(ctx: Ctx, p: Planete, reserve: Res | null, credits
   const avecMagie = profil.partMagie > 0;
   if (p.batiments.caserne > 0) {
     const garnison: Vaisseaux = {};
-    const compte = (id: IdVaisseau): boolean => VAISSEAUX[id].terrestre === true && !(avecMagie && lanceurDeSorts(id));
+    const compte = (id: IdVaisseau): boolean => VAISSEAUX[id].terrestre === true && !(avecMagie && gardeMagique(id));
     for (const [id, n] of entrees(p.vaisseaux)) if (compte(id)) garnison[id] = n;
     for (const [id, n] of entrees(p.abri)) if (compte(id)) garnison[id] = (garnison[id] ?? 0) + n;
     // ×2 le 28/11/2026 (1 000 avant) : 53 à 73 % des planètes avec caserne étaient à leur plafond au jour 180 à ×8,
@@ -116,7 +117,7 @@ export function acheterUnites(ctx: Ctx, p: Planete, reserve: Res | null, credits
   // et davantage après des attaques. Ils restent en position quand le reste se met à l'abri.
   if (avecMagie && p.batiments.tourArcanes > 0) {
     const lanceurs: Vaisseaux = {};
-    for (const src of [p.vaisseaux, p.abri]) for (const [id, n] of entrees(src)) if (lanceurDeSorts(id)) lanceurs[id] = (lanceurs[id] ?? 0) + n;
+    for (const src of [p.vaisseaux, p.abri]) for (const [id, n] of entrees(src)) if (gardeMagique(id)) lanceurs[id] = (lanceurs[id] ?? 0) + n;
     // Tout le mana que la garnison a laissé (hors celui de la recherche).
     const budgetMagie = multiplier(budget, Math.min(0.3, profil.partMagie * menace));
     budgetMagie.mana = Math.max(0, Math.min(budget.mana, p.stock.mana - manaPourRecherche(ctx, p)));
@@ -174,11 +175,27 @@ function acheterHackers(ctx: Ctx, p: Planete, budget: Res, menace: number): void
   const enJeu = credits * REGLES.tauxPiratage;
   const part = Math.min(0.5, ctx.profil.partHackers * menace);
   let voulu = Math.floor((part * (credits + presents * prix)) / prix);
-  const hostiles = ctx.bot.hackersHostiles + 1;
+  // La force des pirates subis (leurs hackers, bonifiés par leur Cryptographie), ramenée à ses propres hackers.
+  const hostiles = Math.floor(ctx.bot.hackersHostiles / facteurCryptographie(ctx.j.recherches.cryptographie)) + 1;
   if (hostiles > voulu && (hostiles - presents) * prix < enJeu) voulu = hostiles;
-  voulu = Math.max(voulu, hackersPourPirater(ctx));
-  const nb = Math.min(voulu - presents, nbAchetable(def.cout, budget, 1), placesHackers(ctx, p));
-  if (nb > 0 && construireUnites(ctx.m, ctx.j.id, p.id, 'hacker', nb).ok) budget.credits -= nb * prix;
+  if (ctx.profil.corruption?.pirate !== false) voulu = Math.max(voulu, hackersPourPirater(ctx));
+  const quota = quotaHackers(ctx);
+  const nb = Math.min(voulu - presents, nbAchetable(def.cout, budget, 1), placesHackers(ctx, p), Math.floor(quota));
+  if (nb > 0 && construireUnites(ctx.m, ctx.j.id, p.id, 'hacker', nb).ok) {
+    budget.credits -= nb * prix;
+    if (quota !== Infinity) ctx.bot.quotaHackers = { t: ctx.m.t, reste: quota - nb };
+  }
+}
+
+/**
+ * Hackers qu'il peut encore commander aujourd'hui : `IA.hackersParJour` par jour de jeu, pour toutes ses planètes.
+ * Ce qu'il en restait à sa dernière commande, plus ce qui s'est reconstitué depuis, sans dépasser un jour de quota.
+ */
+function quotaHackers(ctx: Ctx): number {
+  if (!actif(ctx.m, ctx.j, 'fileHackers')) return Infinity;
+  const q = ctx.bot.quotaHackers;
+  if (!q) return IA.hackersParJour;
+  return Math.min(IA.hackersParJour, q.reste + ((ctx.m.t - q.t) * IA.hackersParJour) / JOUR);
 }
 
 /**
@@ -223,7 +240,7 @@ function hackersPourPirater(ctx: Ctx): number {
   let besoin = 0;
   for (const r of ctx.j.rapports.values()) {
     if (r.exploite || !r.agents || ctx.m.t - r.t > IA.rapportFrais) continue;
-    const n = (r.agents.hacker ?? 0) + 1;
+    const n = hackersPourSurclasser(ctx.j, r);
     if (n > besoin && r.ressources.credits * REGLES.tauxPiratage > 2 * n * prix) besoin = n;
   }
   return besoin;

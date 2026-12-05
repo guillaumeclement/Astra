@@ -72,6 +72,15 @@ export interface Profil {
   negoce?: Negoce;
   /** Chasse aux reliques (profil chasseur) : elles passent avant toute autre cible. */
   reliques?: ChasseReliques;
+  /**
+   * Poids des siphonneurs dans sa garnison, et des illusionnistes dans sa défense magique (ou, sans elle, dans sa
+   * garnison), quand ces comportements sont en service (voir `avecUnitesNouvelles` dans contexte.ts). Ils ne
+   * sont pas tirés avec le reste de la composition : coupés, chaque bot garde exactement celle d'avant.
+   */
+  siphonneurs?: number;
+  illusionnistes?: number;
+  /** Poids du cuirassé nucléaire dans sa flotte, quand ce comportement est en service ; ajouté à part, comme les siphonneurs. */
+  cuirassesNucleaires?: number;
 }
 
 export interface Conquete {
@@ -169,6 +178,16 @@ export interface Corruption {
   commerce: number;
   /** Intérêt du comptoir : les pots-de-vin se paient en crédits. */
   poidsComptoir: number;
+  /**
+   * Probabilité, à chaque réveil, d'exploiter ses rapports par un raid (voir `piller`). Absente : à chaque
+   * réveil, comme tous les profils. Ses ripostes, ses interceptions et les reliques n'en dépendent pas.
+   */
+  raids?: number;
+  /**
+   * Faux : pas de hackers d'attaque ni de vaisseau envoyé seul pour pirater ; il garde ses hackers de
+   * dissuasion et de défense (et pirate encore, s'ils suffisent, quand il pille). Absent : il pirate.
+   */
+  pirate?: boolean;
 }
 
 export const PROFILS: Record<IdProfil, Profil> = {
@@ -183,6 +202,7 @@ export const PROFILS: Record<IdProfil, Profil> = {
     partGarnison: 0.05,
     magie: { kamikaze: 2, envouteur: 1, technoPretre: 1, exorciste: 1 },
     partMagie: 0.07,
+    illusionnistes: 0.5,
     partHackers: 0.05,
     agressivite: 0.05,
     rayon: 3,
@@ -208,6 +228,7 @@ export const PROFILS: Record<IdProfil, Profil> = {
     partGarnison: 0.04,
     magie: {},
     partMagie: 0,
+    siphonneurs: 0.5,
     partHackers: 0.05,
     agressivite: 0.8,
     rayon: 20,
@@ -229,6 +250,7 @@ export const PROFILS: Record<IdProfil, Profil> = {
     partGarnison: 0.15,
     magie: { kamikaze: 2, envouteur: 1, technoPretre: 1.5, exorciste: 1 },
     partMagie: 0.15,
+    illusionnistes: 1,
     partHackers: 0.1,
     agressivite: 0.02,
     rayon: 2,
@@ -257,12 +279,14 @@ export const PROFILS: Record<IdProfil, Profil> = {
       cargo: 2,
       recycleur: 0.5,
     },
+    cuirassesNucleaires: 1.5,
     defense: {},
     // Mages offensifs contre les léviathans et les maîtres adverses, mages défensifs pour sa flotte.
     garnison: { maitreMagicien: 1, envouteur: 1, exorciste: 1, infanterie: 1, mageOffensif: 0.5, mageDefensif: 0.5 },
     partGarnison: 0.05,
     magie: {},
     partMagie: 0,
+    illusionnistes: 0.5,
     partHackers: 0.05,
     agressivite: 0.4,
     rayon: 25,
@@ -276,7 +300,7 @@ export const PROFILS: Record<IdProfil, Profil> = {
   // Économie de mineur, sans raids : il vit des réseaux de corruption qu'il installe partout où il le peut.
   corrupteur: {
     nom: 'Corrupteur',
-    part: 0.117,
+    part: 0.067,
     partMilitaire: 0.05,
     partDefense: 0.12,
     flotte: { navette: 2, cargo: 2 },
@@ -288,6 +312,7 @@ export const PROFILS: Record<IdProfil, Profil> = {
     partGarnison: 0.06,
     magie: { kamikaze: 2, envouteur: 1, technoPretre: 1, exorciste: 1 },
     partMagie: 0.07,
+    illusionnistes: 0.5,
     partHackers: 0.08,
     agressivite: 0.1,
     rayon: 15,
@@ -312,8 +337,10 @@ export const PROFILS: Record<IdProfil, Profil> = {
     nom: 'Arcaniste',
     part: 0.05,
     // 0,2 au lieu de 0,12 (30 novembre 2026) : avec 200 à 280 transporteurs contre un millier pour un raideur, il
-    // n'emportait qu'une part de son butin.
-    partMilitaire: 0.2,
+    // n'emportait qu'une part de son butin. 0,45 (celle du raideur) le 2 décembre 2026, tout en transporteurs : à 0,2
+    // il avait 900 cargos au jour 360 contre 3 700 à 5 200 pour un raideur et n'emportait que 9 à 14 % du butin
+    // présent ; à 0,45, 2 100 à 23 000 cargos et 50 à 53 % (0,35 : 42 % sur une graine, 13 % sur l'autre).
+    partMilitaire: 0.45,
     partDefense: 0.03,
     flotte: { navette: 2, cargo: 4, recycleur: 0.3 },
     defense: { tourelle: 1 },
@@ -321,8 +348,12 @@ export const PROFILS: Record<IdProfil, Profil> = {
     partGarnison: 0.4,
     magie: {},
     partMagie: 0,
+    // Siphonneurs : ses transporteurs n'emportent que la moitié de ce qu'il pille (voir `partMilitaire`).
+    siphonneurs: 2,
+    illusionnistes: 1,
     partHackers: 0.05,
-    agressivite: 0.35,
+    // Celle du raideur (0,35 avant le 2 décembre 2026) : 25 à 36 raids par jour au lieu de 12 à 15.
+    agressivite: 0.8,
     rayon: 15,
     marge: 2.5,
     cibleMax: 2,
@@ -346,6 +377,7 @@ export const PROFILS: Record<IdProfil, Profil> = {
     partGarnison: 0.3,
     magie: { kamikaze: 2, envouteur: 2, technoPretre: 1.5, exorciste: 1 },
     partMagie: 0.2,
+    illusionnistes: 1.5,
     partHackers: 0.08,
     agressivite: 0.03,
     rayon: 3,
@@ -366,6 +398,7 @@ export const PROFILS: Record<IdProfil, Profil> = {
     partMilitaire: 0.5,
     partDefense: 0.02,
     flotte: { croiseur: 3, cuirasse: 2, fregate: 1, chasseur: 1, pilonneur: 0.5, cargo: 3, navette: 1, recycleur: 0.3 },
+    cuirassesNucleaires: 1.5,
     defense: { tourelle: 1 },
     garnison: { infanterie: 3, char: 2, charNucleaire: 1, specialiste: 1, maitreMagicien: 1, exorciste: 1 },
     partGarnison: 0.15,
@@ -388,7 +421,7 @@ export const PROFILS: Record<IdProfil, Profil> = {
   // le reste, il le défend : défenses, défense magique et hackers.
   marchand: {
     nom: 'Marchand',
-    part: 0.05,
+    part: 0.1,
     partMilitaire: 0.06,
     partDefense: 0.15,
     flotte: { navette: 2, cargo: 5 },
@@ -397,6 +430,7 @@ export const PROFILS: Record<IdProfil, Profil> = {
     partGarnison: 0.06,
     magie: { kamikaze: 2, envouteur: 1, technoPretre: 1, exorciste: 1 },
     partMagie: 0.1,
+    illusionnistes: 0.5,
     partHackers: 0.2,
     agressivite: 0.03,
     rayon: 3,
@@ -419,11 +453,13 @@ export const PROFILS: Record<IdProfil, Profil> = {
     partMilitaire: 0.55,
     partDefense: 0.04,
     flotte: { croiseur: 3, cuirasse: 2, lancier: 1, intercepteur: 1, fregate: 1, navette: 1, cargo: 2, recycleur: 0.4 },
+    cuirassesNucleaires: 1.5,
     defense: { tourelle: 1, laser: 1, canonLourd: 1.5, plasma: 1 },
     garnison: { maitreMagicien: 1, envouteur: 1, exorciste: 1, infanterie: 1, mageDefensif: 0.5 },
     partGarnison: 0.05,
     magie: {},
     partMagie: 0,
+    illusionnistes: 0.5,
     partHackers: 0.05,
     agressivite: 0.4,
     rayon: 25,
@@ -493,6 +529,17 @@ export interface Composition {
   magie: Partial<Record<IdVaisseau, number>>;
 }
 
+/** Siphonneur, illusionniste et cuirassé nucléaire : ajoutés à part (voir `Profil.siphonneurs`), jamais adoptés au hasard. */
+function horsTirage(id: IdVaisseau): boolean {
+  const sort = VAISSEAUX[id].sort;
+  return sort === 'siphon' || sort === 'illusion' || id === 'cuirasseNucleaire';
+}
+
+/** Unités de la défense magique : les lanceurs de sorts et l'illusionniste. Elles restent en position quand le reste se met à l'abri. */
+export function gardeMagique(id: IdVaisseau): boolean {
+  return lanceurDeSorts(id) || VAISSEAUX[id].sort === 'illusion';
+}
+
 /** Lanceurs de sorts (envoûteur, exorciste, kamikaze, techno-prêtre) : ils agissent avant les rounds, ou en tombant. */
 export function lanceurDeSorts(id: IdVaisseau): boolean {
   const sort = VAISSEAUX[id].sort;
@@ -504,10 +551,10 @@ export function lanceurDeSorts(id: IdVaisseau): boolean {
  * une défense magique y garde ses lanceurs de sorts : sa garnison n'en adopte pas.
  */
 export const FAMILLES = {
-  flotte: IDS_VAISSEAUX.filter((id) => !VAISSEAUX[id].terrestre && id !== 'sonde' && id !== 'colonisateur'),
+  flotte: IDS_VAISSEAUX.filter((id) => !VAISSEAUX[id].terrestre && id !== 'sonde' && id !== 'colonisateur' && !horsTirage(id)),
   defense: IDS_DEFENSES,
-  garnison: IDS_VAISSEAUX.filter((id) => VAISSEAUX[id].terrestre),
-  garnisonSansLanceurs: IDS_VAISSEAUX.filter((id) => VAISSEAUX[id].terrestre && !lanceurDeSorts(id)),
+  garnison: IDS_VAISSEAUX.filter((id) => VAISSEAUX[id].terrestre && !horsTirage(id)),
+  garnisonSansLanceurs: IDS_VAISSEAUX.filter((id) => VAISSEAUX[id].terrestre && !lanceurDeSorts(id) && !horsTirage(id)),
   magie: IDS_VAISSEAUX.filter(lanceurDeSorts),
 };
 const INDISPENSABLES: ReadonlySet<string> = new Set<IdVaisseau>(['navette', 'cargo']);

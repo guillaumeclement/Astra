@@ -6,7 +6,7 @@ import { corrompre, envoyerFlotte, intercepter, rappelerFlotte, type Resultat } 
 import { total, valeur } from '../src/economie.ts';
 import { distance, dureeVol } from '../src/galaxie.ts';
 import { allurePour, echeance, flottesReperees, voitFlotte } from '../src/interception.ts';
-import { cleCoord, creerJoueur, creerPlanete, installerPlanetePrincipale } from '../src/monde.ts';
+import { cleCoord, creerJoueur, creerPlanete, installerPlanetePrincipale, maxFlottes } from '../src/monde.ts';
 import { avancerJusqua } from '../src/simulation.ts';
 import { creerUnivers } from '../src/univers.ts';
 import type { Flotte, Joueur, Monde, Planete } from '../src/types.ts';
@@ -143,7 +143,7 @@ test('interception : refus hors de portée, sans créneau, sous protection, pour
   assert.equal(raison(intercepter(m, 0, p.id, f.id, {})), 'flotte vide');
   assert.equal(raison(intercepter(m, 0, p.id, 9999, { intercepteur: 5 })), 'flotte introuvable');
   j.recherches.informatique = 0;
-  j.flottesEnVol = 1;
+  j.flottesEnVol = maxFlottes(j);
   assert.equal(raison(intercepter(m, 0, p.id, f.id, { intercepteur: 5 })), 'aucun créneau de flotte libre');
   j.flottesEnVol = 0;
   b.pointsInvestis = 1;

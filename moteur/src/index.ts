@@ -38,7 +38,8 @@ export { annulerOrdre, carnet, meilleurPrix, placerOrdre, purgerBourse, type Niv
 export { simulerCombat, TECHS_COMBAT, type DerouleSimule, type EntreeSimulation, type LigneSimulee, type ResultatSimulation, type TechCombat } from './simulateur.ts';
 export type { EffectifCombat, EtapeCombat } from './combat.ts';
 export { CIVILS, classement, inactifVisible, pointsApprox, protegeDe, scoreEconomie, type LigneClassement, type TypeClassement } from './classement.ts';
-export { detientRelique, reliquesSur } from './reliques.ts';
+export { detientRelique, regneSur, reliquesSur } from './reliques.ts';
+export { appeler, coalitionDe, coalitionSur, flottesDAssaut, lancerAssaut, membreDe, promettre, rejoindreAssaut, retirerPromesse } from './coalition.ts';
 export { estPlaneteMere, forceRequise, refusInvasion, troupesDe, valeurBatiments, valeurUnites } from './occupation.ts';
 export { allurePour, echeance, flottesReperees, interceptable, pointDArrivee, rendezVous, voitFlotte, type Reperage } from './interception.ts';
 export { deserialiser, reprendrePartie, serialiser, VERSION_SAUVEGARDE, type PartieChargee } from './sauvegarde.ts';

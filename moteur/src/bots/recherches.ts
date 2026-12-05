@@ -1,7 +1,7 @@
 /** Recherches des bots : objectifs selon le profil, colonies voulues (Astrophysique), file de recherches. */
 import { IDS_RECHERCHES, MAGIE, RECHERCHES, RESSOURCES, VAISSEAUX, VALEUR, res, type IdRecherche, type Res } from '../contenu.ts';
 import { annulerRecherche, lancerRecherche, mettreRechercheEnFile } from '../commandes.ts';
-import { coutNiveau, crediter, debitTresor, disponible, dureeRecherche, entrees, peutPayer, prerequisOk, valeur } from '../economie.ts';
+import { coutNiveau, crediter, debitTresor, disponible, dureeRecherche, entrees, laboratoireDe, peutPayer, prerequisOk, valeur } from '../economie.ts';
 import { IA, actif } from './reglages.ts';
 import { type Ctx, RARES, meilleurePlanete, noterBesoin } from './contexte.ts';
 import type { Planete } from '../types.ts';
@@ -68,6 +68,15 @@ export function recherchesVisees(ctx: Ctx): Ctx['recherches'] {
     entrainementMystique: arc ? Math.floor(n / arc.pasEntrainement) : troupes ? Math.floor(n / (profil.partGarnison >= 0.1 ? 3 : 5)) : 0,
     fissionControlee: Math.floor(n / 5),
     ogives: offensif ? Math.floor(n / 5) : 0,
+    // Technologies du 3 décembre 2026, chacune derrière son interrupteur.
+    // Le réseau : un niveau par colonie qui peut porter un laboratoire.
+    reseauLaboratoires: actif(ctx.m, j, 'reseauLaboratoires') ? Math.min(ctx.planetes.length - 1, Math.floor(n / IA.pasReseau)) : 0,
+    // La Cryptographie : d'abord ceux qui vivent de leurs hackers ; les autres, pour garder leur trésor.
+    cryptographie: actif(ctx.m, j, 'cryptographie') ? Math.floor(n / (profil.partHackers >= IA.partHackersCrypto ? IA.pasCryptoHackers : IA.pasCrypto)) : 0,
+    // La Postcombustion : les pillards, dont les cargos font la vitesse ; les autres, pour leurs transports.
+    postcombustion: actif(ctx.m, j, 'postcombustion') ? Math.floor(n / (offensif ? IA.pasPostcombustionOffensif : IA.pasPostcombustion)) : 0,
+    // La Fortification : à la mesure de ce qu'il met dans ses défenses.
+    fortification: actif(ctx.m, j, 'fortification') && profil.partDefense > 0 ? Math.floor(n / (profil.partDefense >= IA.partDefenseFortification ? IA.pasFortificationDefensif : IA.pasFortification)) : 0,
   };
   // Une recherche visée mais pas encore possible transmet sa priorité (et au besoin son niveau) à ses prérequis
   // de recherche manquants, de proche en proche. Sans cela, l'Astrophysique, qui demande Espionnage 4, n'entrait
@@ -106,7 +115,8 @@ export function recherchesVisees(ctx: Ctx): Ctx['recherches'] {
  * La comparaison se refait à chaque rang, avec la plus courte de celles qui restent.
  */
 function courtesDabord<T extends { cout: Res }>(ctx: Ctx, labo: Planete, classes: readonly T[]): T[] {
-  const restantes = classes.map((c) => ({ c, duree: dureeRecherche(ctx.m, c.cout, labo.batiments.laboratoire) }));
+  const niveau = laboratoireDe(ctx.m, ctx.j, labo);
+  const restantes = classes.map((c) => ({ c, duree: dureeRecherche(ctx.m, c.cout, niveau) }));
   if (restantes.every((x) => x.duree <= IA.rechercheLongue)) return [...classes];
   const ordre: T[] = [];
   while (restantes.length > 0) {
@@ -139,7 +149,7 @@ export function choisirRecherche(ctx: Ctx): void {
     const dispo = res();
     for (const r of RESSOURCES) dispo[r] = Math.max(0, stock[r] - garde[r]);
     if (peutPayer(dispo, cout)) {
-      if (attendue && dureeRecherche(m, cout, labo.batiments.laboratoire) > attente) continue;
+      if (attendue && dureeRecherche(m, cout, laboratoireDe(m, j, labo)) > attente) continue;
       if (!lancerRecherche(m, j.id, labo.id, id).ok) return;
       remplirRecherches(ctx, labo, stock, garde, cout, id);
       return;

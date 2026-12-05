@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BATIMENTS, RYTHME } from '../src/contenu.ts';
+import { AGENTS, BATIMENTS, REGLES, RYTHME, VAISSEAUX } from '../src/contenu.ts';
 import { bouclierNucleaireA, coutNiveau, dureeBatiment, dureeRecherche, dureeUnite, mettreAJour, recalculer, rechargePortail } from '../src/economie.ts';
+import { construireUnites } from '../src/commandes.ts';
 import { dureeInfiltration } from '../src/espions.ts';
 import { distance, dureeVol } from '../src/galaxie.ts';
 import { avancerJusqua } from '../src/simulation.ts';
@@ -79,4 +80,26 @@ test('changer les vitesses d’un univers en cours : le stock acquis reste, la p
   avancerJusqua(m, 2 * HEURE);
   mettreAJour(p, m.t);
   assert.ok(Math.abs(p.stock.metal - (stock + 2 * debit * HEURE)) < 1e-3, 'une heure au double du débit');
+});
+
+test('une unité peut sortir en moins d’une seconde : le plancher n’est plus qu’à un millième', () => {
+  const { m, p } = univers();
+  // Un atelier haut et une fabrique moléculaire : la sonde passe sous la seconde, et sa file en livre plusieurs par seconde.
+  const d = dureeUnite(m, VAISSEAUX.sonde.cout, 20, 6);
+  assert.ok(d < 1 && d >= REGLES.dureeMinUnite, `durée d'une sonde : ${d} s`);
+  assert.equal(dureeUnite(m, VAISSEAUX.sonde.cout, 1e9, 60), REGLES.dureeMinUnite);
+  p.chantier = [{ unite: 'sonde', estDefense: false, restant: 1000, dureeUnitaire: d, debut: m.t }];
+  const avant = p.vaisseaux.sonde ?? 0;
+  mettreAJour(p, m.t + 2);
+  assert.equal((p.vaisseaux.sonde ?? 0) - avant, Math.min(1000, Math.floor(2 / d + 1e-9)));
+});
+
+test('un hacker n’a pas de plancher à lui : un millième de seconde, comme les autres unités', () => {
+  const { m, p } = univers();
+  assert.equal(dureeUnite(m, AGENTS.hacker.cout, 1e9, 60), REGLES.dureeMinUnite);
+  p.batiments.centreEspionnage = 40;
+  p.batiments.fabriqueMoleculaire = 30;
+  m.joueurs[0].credits = 1e9;
+  assert.ok(construireUnites(m, 0, p.id, 'hacker', 100).ok);
+  assert.equal(p.fileEspionnage[0].dureeUnitaire, REGLES.dureeMinUnite);
 });

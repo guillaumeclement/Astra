@@ -65,7 +65,7 @@ test('le simulateur retrouve exactement une vraie attaque sans magie : survivant
 });
 
 test('le simulateur compte les hackers, les munitions du défenseur et le plafond de soute', () => {
-  const zero: TechCombat = { armement: 0, bouclier: 0, blindage: 0, entrainementMystique: 0, arcanes: 0, soutes: 0 };
+  const zero: TechCombat = { armement: 0, bouclier: 0, blindage: 0, entrainementMystique: 0, arcanes: 0, soutes: 0, cryptographie: 0 };
   const flotte: Partial<Record<IdVaisseau, number>> = { chasseur: 500, navette: 1 };
   const sim = simulerCombat({
     attaquant: { tech: zero, vaisseaux: flotte, hackers: 5, munitions: false },
@@ -79,7 +79,7 @@ test('le simulateur compte les hackers, les munitions du défenseur et le plafon
 });
 
 test('avec des unités magiques, le simulateur fait la moyenne de plusieurs tirages', () => {
-  const zero: TechCombat = { armement: 0, bouclier: 0, blindage: 0, entrainementMystique: 0, arcanes: 0, soutes: 0 };
+  const zero: TechCombat = { armement: 0, bouclier: 0, blindage: 0, entrainementMystique: 0, arcanes: 0, soutes: 0, cryptographie: 0 };
   const sim = simulerCombat({
     attaquant: { tech: zero, vaisseaux: { chasseur: 50, envouteur: 10, navette: 5 }, hackers: 0, munitions: false },
     defenseur: { tech: zero, vaisseaux: { chasseur: 60 }, defenses: {}, dome: 0, ressources: res(), hackers: 0 },

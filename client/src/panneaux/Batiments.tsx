@@ -10,6 +10,7 @@ import {
   coutNiveau,
   dureeBatiment,
   dureeRecherche,
+  laboratoireEffectif,
   IDS_BATIMENTS,
   IDS_PRODUCTEURS,
   IDS_RECHERCHES,
@@ -19,10 +20,17 @@ import {
   niveauxPrevus,
   niveauxRecherchePrevus,
   PORTAIL,
+  TECHNOS,
   PRODUCTION as REGLES_PRODUCTION,
   peutPayer,
   prerequisOk,
   gisementRequis,
+  niveauMaxBatiment,
+  richesse,
+  ENRICHISSEMENT,
+  FORAGES,
+  GISEMENTS,
+  TERRAFORMATION,
   PRODUCTEURS,
   prodEnergie,
   prodFusion,
@@ -42,6 +50,8 @@ import {
   type Res,
   rythmeEco,
   rythmeFlotte,
+  VALEUR,
+  valeur,
 } from '@moteur';
 import { CompteARebours, Cout, delaiAvantPaiement, ICONE_RESSOURCE, NOM_RESSOURCE, Onglets, Panneau, Progression } from '../composants.tsx';
 import { compact, duree, nombre } from '../format.ts';
@@ -62,6 +72,10 @@ const DESCRIPTION_BATIMENT: Partial<Record<IdBatiment, string>> = {
   siloMissiles: 'Stocke et fabrique les missiles.',
   generateurBouclier: 'Chaque niveau est un générateur de plus, au même prix. Bouclier : 100 × √(générateurs).',
   domeBouclier: `Chaque niveau est un dôme de plus, au même prix. À chaque round, arrête ${DOME.absorptionParDome} × √(dômes) de tirs avant vos unités. Indestructible.`,
+  terraformeur: 'Relève tous les rendements de la planète.',
+  forageMana: `Crée un gisement ×${GISEMENTS.richesseForee.toLocaleString('fr-FR')} là où il n’y en a pas. Un seul niveau.`,
+  forageUranium: `Crée un gisement ×${GISEMENTS.richesseForee.toLocaleString('fr-FR')} là où il n’y en a pas. Un seul niveau.`,
+  enrichissement: 'Ajoute à la richesse de chaque ressource, gisements compris. Pas aux crédits.',
   portail: `Saut instantané vers une autre planète à portail. Coût : ${(PORTAIL.tauxCredits * 100).toLocaleString('fr-FR')} % de la valeur déplacée, en crédits. Aucun départ si une attaque approche.`,
 };
 
@@ -69,6 +83,10 @@ const DESCRIPTION_RECHERCHE: Partial<Record<IdRecherche, string>> = {
   energie: 'Débloque de nombreuses technologies.',
   espionnage: 'Rapports plus détaillés et mieux protégés.',
   ogives: 'Missiles moyens au niveau 3, lourds au niveau 5.',
+  reseauLaboratoires: 'Le laboratoire d’une autre planète s’ajoute à celui qui mène la recherche.',
+  cryptographie: 'En attaque comme en défense.',
+  postcombustion: `Vaisseaux dont la vitesse de base est sous ${TECHNOS.vitesseLente.toLocaleString('fr-FR')}.`,
+  fortification: `Jusqu’à ${Math.round(TECHNOS.reconstructionMax * 100)} % des défenses détruites.`,
 };
 
 /** Une ligne d'effet : ce que le niveau suivant apporte (en rouge si c'est une perte). */
@@ -77,6 +95,10 @@ interface LigneEffet {
   libelle: string;
   valeur: string;
   negatif?: boolean;
+  /** Ni gain ni perte : la valeur garde la couleur du texte. */
+  neutre?: boolean;
+  /** Explication au survol. */
+  titre?: string;
 }
 
 const pct = (x: number): string => `${Math.round(x * 100)} %`;
@@ -108,7 +130,11 @@ function effetRecherche(id: IdRecherche, n: number): LigneEffet[] {
     case 'astrophysique':
       return Math.floor((n + 2) / 2) > Math.floor((n + 1) / 2) ? [{ icone: 'globe', libelle: 'Colonies', valeur: '+1' }] : [];
     case 'arcanes':
-      return [{ icone: 'spirale', libelle: 'Effets des sorts', valeur: `+${pct(MAGIE.puissance)}` }];
+      return [
+        { icone: 'spirale', libelle: 'Effets des sorts', valeur: `+${pct(MAGIE.puissance)}` },
+        { icone: 'defense', libelle: 'Bouclier des maîtres', valeur: `+${pct(MAGIE.gardeParNiveau)}` },
+        { icone: 'chapeau', libelle: 'Aura des maîtres', valeur: `+${pct(MAGIE.auraParNiveau)}` },
+      ];
     case 'divination':
       return [
         { icone: 'boule', libelle: 'Détail des rapports', valeur: `+${MAGIE.detailParNiveau}` },
@@ -125,13 +151,32 @@ function effetRecherche(id: IdRecherche, n: number): LigneEffet[] {
       return [{ icone: 'soute', libelle: 'Capacité des soutes', valeur: `+${pct(REGLES.bonusSoutesParNiveau)}` }];
     case 'ogives':
       return [{ icone: 'missile', libelle: 'Portée', valeur: `+${FRAPPES.porteeParNiveau} systèmes` }];
+    case 'reseauLaboratoires':
+      return [{ icone: 'recherche', libelle: 'Laboratoires en réseau', valeur: '+1' }];
+    case 'cryptographie':
+      return [{ icone: 'terminal', libelle: 'Force des hackers', valeur: `+${pct(TECHNOS.bonusCryptographie)}` }];
+    case 'postcombustion':
+      return [{ icone: 'flottes', libelle: 'Vitesse des vaisseaux lents', valeur: `+${pct(TECHNOS.bonusPostcombustion)}` }];
+    case 'fortification':
+      // Au-delà du plafond, un niveau de plus n'apporte rien.
+      return REGLES.reconstructionDefenses + TECHNOS.bonusFortification * n < TECHNOS.reconstructionMax
+        ? [{ icone: 'dome', libelle: 'Défenses remises en état', valeur: `+${pct(TECHNOS.bonusFortification)}` }]
+        : [];
   }
 }
 
 type Categorie = 'production' | 'support';
 
 /** Production : ressources et énergie. Support : tout le reste (usines, ateliers, laboratoire…). */
-const PRODUCTION = new Set<IdBatiment>([...IDS_PRODUCTEURS, 'centraleSolaire', 'centraleFusion', 'reacteurFission']);
+const PRODUCTION = new Set<IdBatiment>([
+  ...IDS_PRODUCTEURS,
+  'centraleSolaire',
+  'centraleFusion',
+  'reacteurFission',
+  'terraformeur',
+  ...Object.values(FORAGES),
+  'enrichissement',
+]);
 const CATEGORIES: Record<Categorie, IdBatiment[]> = {
   production: IDS_BATIMENTS.filter((id) => PRODUCTION.has(id)),
   support: IDS_BATIMENTS.filter((id) => !PRODUCTION.has(id)),
@@ -165,12 +210,15 @@ export function Batiments() {
       />
       <FileBatiments stock={stock} t={t} />
       <div className="grille-cartes">
-        {/* Sans gisement, le puits de mana et la mine d'uranium ne seront jamais constructibles ici : on ne les montre pas. */}
-        {CATEGORIES[onglet].filter((id) => gisementRequis(id, planete)).map((id) => {
+        {/* Ce qui n'a pas sa place ici n'est pas montré : puits et mine sans gisement (la file compte : un forage prévu suffit),
+            forage sur un gisement naturel. */}
+        {CATEGORIES[onglet].filter((id) => gisementRequis(id, { gisements: planete.gisements, batiments: prevus })).map((id) => {
           const def = BATIMENTS[id];
           const niveau = prevus[id];
           const cout = coutNiveau(def, niveau + 1);
           const ok = prerequisOk(etat.joueur, { batiments: prevus }, def.prerequis);
+          // Le forage n'a qu'un niveau.
+          const plafond = ok && niveau >= niveauMaxBatiment(id, planete) ? 'Niveau maximal' : null;
           return (
             <Carte
               key={id}
@@ -180,13 +228,17 @@ export function Batiments() {
               niveau={planete.batiments[id]}
               niveauPrevu={niveau}
               description={DESCRIPTION_BATIMENT[id]}
-              effets={effetBatiment(id, { ...planete, batiments: prevus }, rythmeEco(etat.config), etat.joueur.recherches, rythmeFlotte(etat.config))}
+              effets={[
+                ...effetBatiment(id, { ...planete, batiments: prevus }, rythmeEco(etat.config), etat.joueur.recherches, rythmeFlotte(etat.config)),
+                ...amortissement(id, { ...planete, batiments: prevus }, rythmeEco(etat.config)),
+              ]}
               cout={cout}
               stock={stock}
               prodParSec={debitA(etat, planete, t)}
               duree={dureeBatiment(etat, cout, prevus.usineRobotique, prevus.fabriqueMoleculaire)}
               manquants={ok ? [] : manquants(def.prerequis, etat.joueur.recherches, prevus)}
-              occupe={nbEnFile >= MAX_FILE_BATIMENTS ? 'File pleine' : null}
+              occupe={plafond ?? (nbEnFile >= MAX_FILE_BATIMENTS ? 'File pleine' : null)}
+              sansCout={plafond !== null}
               // Le paiement se fait au démarrage : on peut toujours mettre en file, même sans les ressources.
               fileDispo
               enFile={nbEnFile > 0}
@@ -209,13 +261,15 @@ export function Recherche() {
   const t = useHorloge();
   const stock = stockA(etat, planete, t);
   const labo = planete.batiments.laboratoire;
+  // Réseau de laboratoires : les meilleurs autres laboratoires s'ajoutent à celui de cette planète.
+  const enReseau = laboratoireEffectif(etat.planetes, planete.id, etat.joueur.recherches.reseauLaboratoires);
   // Comme pour les bâtiments, les cartes montrent le niveau qui suit la file, payé par le laboratoire de cette planète.
   const prevues = niveauxRecherchePrevus(etat.joueur);
   const batiments = niveauxPrevus(planete);
   const nbEnFile = (etat.joueur.recherche ? 1 : 0) + etat.joueur.fileRecherches.length;
 
   return (
-    <Panneau titre="Recherche" sousTitre={labo > 0 ? `Laboratoire de ${planete.nom} (niveau ${labo})` : `${planete.nom} n'a pas de laboratoire`}>
+    <Panneau titre="Recherche" sousTitre={labo > 0 ? `Laboratoire de ${planete.nom} (niveau ${labo}${enReseau > labo ? `, ${enReseau} en réseau` : ''})` : `${planete.nom} n'a pas de laboratoire`}>
       <FileRecherches t={t} />
       <div className="grille-cartes">
         {IDS_RECHERCHES.map((id) => {
@@ -236,7 +290,7 @@ export function Recherche() {
               cout={cout}
               stock={stock}
               prodParSec={debitA(etat, planete, t)}
-              duree={dureeRecherche(etat, cout, labo)}
+              duree={dureeRecherche(etat, cout, enReseau)}
               manquants={ok ? [] : manquants(def.prerequis, prevues, batiments)}
               occupe={nbEnFile >= MAX_FILE_RECHERCHES ? 'File pleine' : null}
               // Payée au démarrage : on peut toujours mettre en file, même sans les ressources.
@@ -266,6 +320,7 @@ function FileRecherches({ t }: { t: number }) {
   const file = etat.joueur.fileRecherches;
   if (!enCours && file.length === 0) return null;
   const labo = (id: number): Planete | undefined => etat.planetes.find((p) => p.id === id);
+  const enReseau = (p: Planete | undefined): number => (p ? laboratoireEffectif(etat.planetes, p.id, etat.joueur.recherches.reseauLaboratoires) : 0);
   const niveaux = { ...etat.joueur.recherches };
   if (enCours) niveaux[enCours.id] = enCours.niveau;
   // Rien en cours mais une file : la tête attend les ressources de son laboratoire (null : une ressource n'est pas produite).
@@ -276,7 +331,7 @@ function FileRecherches({ t }: { t: number }) {
   let fin = enCours ? enCours.fin : t + (attente ?? 0);
   const lignes = file.map((r, index) => {
     const p = labo(r.planete);
-    fin += dureeRecherche(etat, coutNiveau(RECHERCHES[r.id], niveaux[r.id] + 1), p?.batiments.laboratoire ?? 0);
+    fin += dureeRecherche(etat, coutNiveau(RECHERCHES[r.id], niveaux[r.id] + 1), enReseau(p));
     niveaux[r.id]++;
     return { ...r, index, niveau: niveaux[r.id], fin, nomLabo: p?.nom ?? '?' };
   });
@@ -303,7 +358,7 @@ function FileRecherches({ t }: { t: number }) {
               </span>
             </span>
             <Progression
-              debut={enCours.fin - dureeRecherche(etat, coutNiveau(RECHERCHES[enCours.id], enCours.niveau), laboEnCours?.batiments.laboratoire ?? 0)}
+              debut={enCours.fin - dureeRecherche(etat, coutNiveau(RECHERCHES[enCours.id], enCours.niveau), enReseau(laboEnCours ?? undefined))}
               fin={enCours.fin}
               t={t}
             />
@@ -352,6 +407,8 @@ interface PropsCarte {
   duree: number;
   manquants: string[];
   occupe: string | null;
+  /** Dernier niveau atteint : il n'y a plus de niveau suivant, donc ni coût ni durée à montrer. */
+  sansCout?: boolean;
   /** Bâtiments : on peut mettre en file sans les ressources (payé au démarrage). */
   fileDispo?: boolean;
   /** Une construction est déjà en cours ou en file : le bouton ajoute à la file. */
@@ -387,7 +444,7 @@ function Carte(p: PropsCarte) {
       {p.effets.length > 0 && (
         <ul className="carte-effets" aria-label="Au niveau suivant">
           {p.effets.map((e) => (
-            <li key={e.libelle} className={e.negatif ? 'negatif' : ''}>
+            <li key={e.libelle} className={e.negatif ? 'negatif' : e.neutre ? 'neutre' : ''} title={e.titre}>
               <Icone nom={e.icone} taille={14} />
               <span>{e.libelle}</span>
               <strong>{e.valeur}</strong>
@@ -397,10 +454,14 @@ function Carte(p: PropsCarte) {
       )}
       {/* Le coût reste visible même quand une condition manque : on peut préparer ses ressources. */}
       <div className="carte-cout">
-        <Cout cout={p.cout} stock={p.stock} />
-        <span className="duree">
-          <Icone nom="horloge" taille={13} /> {duree(p.duree)}
-        </span>
+        {!p.sansCout && (
+          <>
+            <Cout cout={p.cout} stock={p.stock} />
+            <span className="duree">
+              <Icone nom="horloge" taille={13} /> {duree(p.duree)}
+            </span>
+          </>
+        )}
       </div>
       {bloque ? (
         <p className="prerequis">Nécessite : {p.manquants.join(', ')}</p>
@@ -483,6 +544,32 @@ function FileBatiments({ stock, t }: { stock: Res; t: number }) {
   );
 }
 
+/**
+ * Temps que met le niveau suivant à rembourser son coût par la production qu'il ajoute à la planète (mines,
+ * terraformeur, enrichissement, forage sous un puits déjà bâti), coût et production comptés aux valeurs de
+ * référence (`VALEUR`). Rien pour un bâtiment qui n'ajoute pas de production.
+ */
+function amortissement(id: IdBatiment, p: Planete, vitesse: number): LigneEffet[] {
+  const n = p.batiments[id];
+  const apres = { ...p, batiments: { ...p.batiments, [id]: n + 1 } };
+  let gainParHeure = 0;
+  for (const producteur of IDS_PRODUCTEURS) {
+    if (!gisementRequis(producteur, apres)) continue;
+    gainParHeure += (prodProducteur(producteur, apres.batiments[producteur], apres) - prodProducteur(producteur, p.batiments[producteur], p)) * VALEUR[PRODUCTEURS[producteur].ressource];
+  }
+  if (gainParHeure <= 0) return [];
+  const secondes = (valeur(coutNiveau(BATIMENTS[id], n + 1)) / (gainParHeure * vitesse)) * 3600;
+  return [
+    {
+      icone: 'horloge',
+      libelle: 'Amorti en',
+      valeur: secondes >= 86_400 ? `${nombre(Math.round(secondes / 86_400))} j` : duree(secondes),
+      neutre: true,
+      titre: 'Temps pour que la production ajoutée rembourse le coût, aux valeurs de référence des ressources.',
+    },
+  ];
+}
+
 /** Ce que le niveau suivant apporte, une ligne par ressource (production par heure, énergie). */
 function effetBatiment(id: IdBatiment, p: Planete, vitesse: number, recherches: Record<IdRecherche, number>, vitesseFlotte: number): LigneEffet[] {
   const n = p.batiments[id];
@@ -534,6 +621,23 @@ function effetBatiment(id: IdBatiment, p: Planete, vitesse: number, recherches: 
     case 'domeBouclier': {
       const parRound = (k: number): number => absorptionDome({ batiments: { ...p.batiments, domeBouclier: k }, energie: { production: 1, consommation: 0 } }, recherches.bouclier);
       return [{ icone: 'dome', libelle: 'Tirs arrêtés par round', valeur: `+${nombre(parRound(n + 1) - parRound(n))}` }, energie(-DOME.energieParDome)];
+    }
+    case 'terraformeur':
+      return [{ icone: 'globe', libelle: 'Rendements', valeur: `+${pct(TERRAFORMATION.bonusParNiveau)}` }];
+    case 'enrichissement':
+      return [{ icone: 'couches', libelle: 'Richesses', valeur: `+${ENRICHISSEMENT.parNiveau.toLocaleString('fr-FR')}` }];
+    case 'forageMana':
+    case 'forageUranium': {
+      const r = id === 'forageMana' ? 'mana' : 'uranium';
+      const producteur = r === 'mana' ? 'puitsMana' : 'mineUranium';
+      const apres = { ...p, batiments: { ...p.batiments, [id]: n + 1 } };
+      const gain = richesse(r, apres) - richesse(r, p);
+      if (gain <= 0) return [];
+      const parH = (prodProducteur(producteur, p.batiments[producteur], apres) - prodProducteur(producteur, p.batiments[producteur], p)) * vitesse;
+      return [
+        { icone: ICONE_RESSOURCE[r], libelle: 'Richesse du gisement', valeur: `+${gain.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}` },
+        ...(parH > 0 ? [parHeure(r, parH)] : []),
+      ];
     }
     case 'portail': {
       const gain = rechargePortail(n, vitesseFlotte) - rechargePortail(n + 1, vitesseFlotte);

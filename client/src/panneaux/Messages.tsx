@@ -4,7 +4,7 @@ import { AGENTS, BATIMENTS, DEFENSES, entrees, MISSILES, pillable, RECHERCHES, R
 import type { Message } from '@protocole';
 import { api } from '../api.ts';
 import { Cout, LienCoord, NOM_RESSOURCE, Onglets, Panneau, Relique, TexteRessources, Vide } from '../composants.tsx';
-import { coord, facteur, heure, nombre, nomPlanete, nomUnite } from '../format.ts';
+import { compact, coord, facteur, heure, nombre, nomPlanete, NOMS_MISSIONS, nomUnite } from '../format.ts';
 import { Icone, type NomIcone } from '../icones.tsx';
 import { useJeu } from '../jeu.tsx';
 
@@ -24,7 +24,7 @@ export function Messages() {
     filtre === 'tous' ? true
     : filtre === 'combat' ? m.type === 'combat' || m.type === 'frappe'
     : filtre === 'espionnage' ? m.type === 'espionnage' || m.type === 'espionnageSubi'
-    : m.type === 'info',
+    : m.type === 'info' || m.type === 'depot',
   );
 
   const ouvrir = (m: Message): void => {
@@ -72,6 +72,11 @@ export function Messages() {
                       <Cout cout={m.rapport.ressources} />
                     </span>
                   )}
+                  {m.type === 'depot' && total(m.ressources) > 0 && (
+                    <span className="message-recap">
+                      <Cout cout={m.ressources} />
+                    </span>
+                  )}
                 </span>
                 <span className="message-date">{heure(etat.origineMs, m.t)}</span>
               </button>
@@ -96,6 +101,8 @@ function iconeMessage(m: Message): NomIcone {
       return 'alerte';
     case 'info':
       return 'drapeau';
+    case 'depot':
+      return 'caisse';
   }
 }
 
@@ -118,6 +125,12 @@ function titreMessage(m: Message): string {
           ? `${issue} : interception de ${m.defenseur} en ${coord(m.coord)}`
           : `${issue} : ${m.attaquant} a intercepté votre flotte en ${coord(m.coord)}`;
       }
+      if (m.allies) {
+        const autres = m.allies.length - 1;
+        return m.role === 'attaquant'
+          ? `${issue} : assaut groupé sur ${nomPlanete(m.planete, m.defenseur)} ${coord(m.coord)}${pirate}${relique}`
+          : `${issue} : ${m.attaquant}${autres > 0 ? ` et ${autres} allié${autres > 1 ? 's' : ''}` : ''} ont attaqué ${m.planete} ${coord(m.coord)}${pirate}${relique}`;
+      }
       return m.role === 'attaquant'
         ? `${issue} : attaque de ${nomPlanete(m.planete, m.defenseur)} ${coord(m.coord)}${pirate}${relique}`
         : `${issue} : ${m.attaquant} a attaqué ${m.planete} ${coord(m.coord)}${pirate}${relique}`;
@@ -136,6 +149,13 @@ function titreMessage(m: Message): string {
       return `${m.espion} a espionné ${m.planete} ${coord(m.coord)}`;
     case 'info':
       return m.titre;
+    case 'depot': {
+      const lieu = `${m.planete} ${coord(m.coord)}`;
+      if (m.expediteur) return `Transport reçu de ${m.expediteur} : ${lieu}`;
+      if (m.motif === 'transport') return `Transport livré : ${lieu}`;
+      if (m.motif === 'stationnement') return `Flotte stationnée : ${lieu}`;
+      return `Retour de flotte (${NOMS_MISSIONS[m.mission].toLowerCase()}) : ${lieu}`;
+    }
   }
 }
 
@@ -176,8 +196,34 @@ function DetailMessage({ m }: { m: Message }) {
             </p>
           )}
           {m.magie && <RecitMagie magie={m.magie} attaquant={m.attaquant} defenseur={m.defenseur} />}
+          {m.allies && (
+            <table className="tableau compact">
+              <thead>
+                <tr>
+                  <th>Allié</th>
+                  <th className="num">Engagé</th>
+                  <th className="num">Pertes</th>
+                  <th className="num">Butin</th>
+                  <th>Reliques</th>
+                </tr>
+              </thead>
+              <tbody>
+                {m.allies.map((a) => (
+                  <tr key={a.nom}>
+                    <td>{a.nom}</td>
+                    <td className="num">{compact(a.engage)}</td>
+                    <td className="num" style={a.pertes > 0 ? { color: 'var(--rouge)' } : undefined}>
+                      {a.pertes > 0 ? `−${compact(a.pertes)}` : '0'}
+                    </td>
+                    <td className="num">{compact(a.butin)}</td>
+                    <td>{a.reliques?.map((r) => <Relique key={r} r={r} />)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
           <div className="camps">
-            <TableauCamp titre={`Attaquant : ${m.attaquant}`} unites={m.unitesAttaquant} />
+            <TableauCamp titre={`${m.allies ? 'Attaquants' : 'Attaquant'} : ${m.attaquant}${m.allies && m.allies.length > 1 ? ` et ${m.allies.length - 1} allié${m.allies.length > 2 ? 's' : ''}` : ''}`} unites={m.unitesAttaquant} />
             <TableauCamp titre={`Défenseur : ${m.defenseur}`} unites={m.unitesDefenseur} />
           </div>
           {m.reparees && (
@@ -188,8 +234,19 @@ function DetailMessage({ m }: { m: Message }) {
                 .join(', ')}
             </p>
           )}
-          <p>
-            Butin : <TexteRessources r={m.butin} /> · Débris : <TexteRessources r={m.debris} />
+          <p className="rapport-ressources">
+            <strong>Butin :</strong>
+            {total(m.butin) > 0 ? <Cout cout={m.butin} /> : 'aucun'}
+          </p>
+          {m.siphonne && m.role === 'attaquant' && (
+            <p className="rapport-ressources">
+              <strong>Siphonneurs :</strong>
+              <Cout cout={m.siphonne} />
+            </p>
+          )}
+          <p className="rapport-ressources">
+            <strong>Débris :</strong>
+            {total(m.debris) > 0 ? <Cout cout={m.debris} /> : 'aucun'}
           </p>
         </div>
       );
@@ -219,9 +276,20 @@ function DetailMessage({ m }: { m: Message }) {
       const seuil = REGLES.detailRapport;
       return (
         <div className="message-corps">
-          <p>
-            Ressources : <TexteRessources r={r.ressources} /> — butin ≈ {nombre(total(pillable(r.ressources)))}
+          <p className="rapport-ressources">
+            <strong>Ressources :</strong>
+            {total(r.ressources) > 0 ? <Cout cout={r.ressources} /> : 'aucune'}
+            <span className="texte-faible">butin ≈ {nombre(total(pillable(r.ressources)))}</span>
           </p>
+          {r.reliques && r.reliques.length > 0 && (
+            <p>
+              <strong>Relique{r.reliques.length > 1 ? 's' : ''} : </strong>
+              {r.reliques.map((x) => (
+                <Relique key={x} r={x} />
+              ))}{' '}
+              {r.reliques.map((x) => NOM_RESSOURCE[x]).join(', ')}
+            </p>
+          )}
           <Liste titre="Flotte" absent={manque(seuil.flotte)} valeurs={r.vaisseaux && entrees(r.vaisseaux).map(([id, n]) => [VAISSEAUX[id].nom, n])} />
           {r.abri && entrees(r.abri).length > 0 && (
             <Liste titre="À l'abri (ne défend pas)" valeurs={entrees(r.abri).map(([id, n]) => [VAISSEAUX[id].nom, n])} />
@@ -280,6 +348,12 @@ function DetailMessage({ m }: { m: Message }) {
       );
     case 'info':
       return <div className="message-corps">{m.texte}</div>;
+    case 'depot':
+      return (
+        <div className="message-corps">
+          Déposé sur <LienCoord c={m.coord} /> : <TexteRessources r={m.ressources} />
+        </div>
+      );
   }
 }
 
@@ -294,12 +368,16 @@ function RecitMagie({ magie, attaquant, defenseur }: { magie: NonNullable<Messag
     if (k > 0) lignes.push(`Les exorcistes de ${nom(camp)} bloquent ${k} mage${k > 1 ? 's' : ''} kamikaze${k > 1 ? 's' : ''}.`);
     const n = magie.exorcismes[camp];
     if (n > 0) lignes.push(`Les exorcistes de ${nom(camp)} annulent ${n} envoûtement${n > 1 ? 's' : ''}.`);
+    const au = magie.aura?.[camp] ?? 0;
+    if (au > 0) lignes.push(`Aura des maîtres de ${nom(camp)} : sorts +${Math.round(au * 100)} %.`);
     const inv = magie.invocation?.[camp] ?? 0;
     if (inv > 0) lignes.push(`Invocation de ${nom(camp)} : attaque des invocateurs ${facteur(inv)}.`);
     const eg = magie.egide?.[camp] ?? 0;
     if (eg > 0) lignes.push(`Égide de ${nom(camp)} : ${nombre(eg)} dégâts absorbables au premier round, ${nombre(magie.absorbeEgide?.[camp] ?? 0)} arrêtés en tout.`);
     const dm = magie.degatsMagiques?.[camp] ?? 0;
     if (dm > 0) lignes.push(`Les mages offensifs de ${nom(camp)} infligent ${nombre(dm)} dégâts magiques.`);
+    const le = magie.leurres?.[camp] ?? 0;
+    if (le > 0) lignes.push(`Leurres de ${nom(camp)} : ${nombre(le)}, ${nombre(magie.leurresTouches?.[camp] ?? 0)} touchés.`);
   }
   for (const c of magie.conversions) lignes.push(`${nombre(c.nb)} ${nomUnite(c.unite)} passe${c.nb > 1 ? 'nt' : ''} sous le contrôle de ${nom(c.vers)}.`);
   for (const k of magie.kamikazes) lignes.push(`Les mages kamikazes de ${nom(k.par)} anéantissent ${nombre(k.nb)} ${nomUnite(k.unite)}.`);
@@ -319,10 +397,17 @@ function RecitMagie({ magie, attaquant, defenseur }: { magie: NonNullable<Messag
 }
 
 function RecitPiratage({ m, piratage: p }: { m: MessageCombat; piratage: NonNullable<MessageCombat['piratage']> }) {
-  const reussi = p.hackersAttaquant > p.hackersDefenseur;
+  // Ce sont les forces qui se comparent ; sans Cryptographie d'un côté ni de l'autre, ce sont les nombres.
+  const forces = p.forceAttaquant !== undefined && p.forceDefenseur !== undefined ? { a: p.forceAttaquant, d: p.forceDefenseur } : null;
+  const reussi = forces ? forces.a > forces.d : p.hackersAttaquant > p.hackersDefenseur;
   const hackers = (n: number): string => `${nombre(n)} hacker${n > 1 ? 's' : ''}`;
   const texte =
-    m.role === 'attaquant'
+    // Assaut groupé : les hackers des alliés comptent ensemble, chacun touche selon les siens.
+    m.role === 'attaquant' && m.allies
+      ? reussi
+        ? `Les ${hackers(p.hackersAttaquant)} de la coalition surclassent les ${nombre(p.hackersDefenseur)} de ${m.defenseur} : votre part, ${nombre(p.credits)} crédits.`
+        : `Les ${hackers(p.hackersAttaquant)} de la coalition ne surclassent pas les ${nombre(p.hackersDefenseur)} de ${m.defenseur} : aucun crédit piraté.`
+    : m.role === 'attaquant'
       ? reussi
         ? `Vos ${hackers(p.hackersAttaquant)} surclassent les ${nombre(p.hackersDefenseur)} de ${m.defenseur} : ${nombre(p.credits)} crédits virés sur votre trésor.`
         : `Vos ${hackers(p.hackersAttaquant)} ne surclassent pas les ${nombre(p.hackersDefenseur)} de ${m.defenseur} : aucun crédit piraté.`
@@ -334,7 +419,15 @@ function RecitPiratage({ m, piratage: p }: { m: MessageCombat; piratage: NonNull
       <strong>
         <Icone nom="terminal" taille={15} /> Piratage
       </strong>
-      <p>{texte}</p>
+      <p>
+        {texte}
+        {forces && (
+          <span className="texte-faible">
+            {' '}
+            Cryptographie : force {nombre(Math.round(forces.a))} contre {nombre(Math.round(forces.d))}.
+          </span>
+        )}
+      </p>
     </div>
   );
 }

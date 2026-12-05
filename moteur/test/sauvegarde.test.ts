@@ -36,6 +36,22 @@ test('reprendre une partie rattrape le temps réel écoulé depuis la sauvegarde
   assert.ok(partie.monde.stats.evenements > m.stats.evenements);
 });
 
+test('une partie enregistrée en pause ne rattrape rien au-delà de sa pause', async () => {
+  const m = creerUnivers(OPTIONS);
+  avancerJusqua(m, 1 * JOUR);
+  const origineMs = 1_700_000_000_000;
+  const pauseMs = origineMs + 1 * JOUR * 1000;
+  const texte = serialiser(m, origineMs, pauseMs + 3600_000, pauseMs);
+
+  const partie = await reprendrePartie(texte, { maintenantMs: origineMs + 2.5 * JOUR * 1000 });
+  assert.equal(partie.pauseMs, pauseMs);
+  assert.equal(partie.monde.t, 1 * JOUR);
+  assert.equal(partie.rattrape, 0);
+  // Sans pause, le champ n'existe pas dans le fichier.
+  assert.equal(deserialiser(serialiser(m, origineMs)).pauseMs, undefined);
+  assert.ok(!serialiser(m, origineMs).includes('pauseMs'));
+});
+
 test('un fichier étranger ou d’une autre version est refusé clairement', () => {
   assert.throws(() => deserialiser('{"bonjour": 1}'), /pas une sauvegarde/);
   assert.throws(() => deserialiser('null'), /pas une sauvegarde/);

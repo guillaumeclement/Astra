@@ -363,6 +363,10 @@ test('un univers entier tourne avec tous les comportements, puis sans aucun', ()
   const comportements = Object.keys(IA.comportements) as Comportement[];
   const reglage = { ...IA.comportements };
   for (const c of comportements) IA.comportements[c] = false;
+  // Sans conquérants : leurs invasions (et les libérations qu'elles provoquent) simulent des combats, et c'est
+  // leur profil, pas un comportement. Avec cinq créneaux de flotte dès le départ, ils envahissent avant le jour 12.
+  const partConquerant = PROFILS.conquerant.part;
+  PROFILS.conquerant.part = 0;
   try {
     const monde = partie();
     const sansRien = monde.stats;
@@ -375,6 +379,7 @@ test('un univers entier tourne avec tous les comportements, puis sans aucun', ()
     assert.ok(monde.joueurs.every((j) => !j.bot?.objectif || j.bot.profil === 'chasseur'), 'seuls les chasseurs de reliques gardent un objectif');
   } finally {
     Object.assign(IA.comportements, reglage);
+    PROFILS.conquerant.part = partConquerant;
   }
   assert.ok(HEURE > 0);
 });

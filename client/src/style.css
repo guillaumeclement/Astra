@@ -321,6 +321,29 @@ h3 {
   font-size: 0.85rem;
 }
 
+/* Temps de jeu de la partie : chiffres à largeur fixe, pour que la barre ne bouge pas à chaque seconde. */
+.temps-jeu {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--faible);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bouton-icone.pause-active {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  padding: 0 12px 0 8px;
+  border-color: var(--ambre);
+  color: var(--ambre);
+  font-family: var(--titre);
+  font-weight: 700;
+}
+
 .avance {
   position: relative;
 }
@@ -479,6 +502,35 @@ h3 {
   display: flex;
   gap: 6px;
   align-items: center;
+}
+
+/* Un titre de section suivi de ses boutons (« Tout », « Vider »). */
+.titre-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 26px 0 12px;
+}
+
+.titre-actions h3 {
+  margin: 0 8px 0 0;
+}
+
+.titre-actions .bouton {
+  padding: 4px 10px;
+  font-size: 0.8rem;
+}
+
+/* Page Flottes : le bouton d'envoi, juste au-dessus des flottes en vol. */
+.envoi-flotte {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 18px;
+}
+
+.envoi-flotte + h3 {
+  margin-top: 14px;
 }
 
 .panneau-corps {
@@ -1025,6 +1077,54 @@ select:focus {
   opacity: 0.85;
 }
 
+/* Chevron qui déroule la composition d'une flotte (aperçu). */
+.flotte-deplier {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -2px -4px -2px -6px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: var(--faible);
+}
+
+.flotte-deplier:hover {
+  color: var(--cyan);
+  background: var(--verre-clair);
+}
+
+.flotte-deplier .icone {
+  transition: transform 0.15s ease-out;
+}
+
+.flotte-deplier.ouvert .icone {
+  transform: rotate(90deg);
+}
+
+.flotte-detail {
+  flex-basis: 100%;
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 6px 0 0;
+  border-top: 1px solid var(--bord);
+  display: grid;
+  gap: 4px;
+  font-size: 0.88rem;
+}
+
+.flotte-detail li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.flotte-detail .num {
+  font-variant-numeric: tabular-nums;
+}
+
 .etiquette-planete {
   font-size: 11px;
   padding: 1px 6px;
@@ -1300,6 +1400,10 @@ select:focus {
 
 .carte-effets li.negatif strong {
   color: var(--rouge);
+}
+
+.carte-effets li.neutre strong {
+  color: var(--texte);
 }
 
 .carte-cout {
@@ -1609,6 +1713,15 @@ select:focus {
   font-size: 0.8rem;
 }
 
+/* Coche du simulateur : compter les unités à l'abri du rapport dans la flotte du défenseur. */
+.option-abri {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
 .sim-ressources {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
@@ -1618,6 +1731,12 @@ select:focus {
 .sim-ressources .champ-court input {
   width: 100%;
   min-width: 0;
+  font-weight: 600;
+}
+
+/* L'icône garde la couleur de sa ressource (le libellé du champ est gris). */
+.sim-icone {
+  display: inline-flex;
 }
 
 .sim-unites td {
@@ -2151,6 +2270,14 @@ select:focus {
   margin: 6px 0;
 }
 
+/* Ressources d'un rapport d'espionnage : les mêmes pastilles que dans le résumé. */
+.rapport-ressources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
 .camps {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -2457,12 +2584,15 @@ select:focus {
 }
 
 /* ── Notifications ──────────────────────────────────────────────────────────── */
+/* En bas, au milieu : sous la barre du haut, à droite, ils couvraient le panneau de l'avance rapide. */
 .toasts {
   position: fixed;
   z-index: 10;
-  top: calc(var(--haut) + 12px);
-  right: 16px;
+  bottom: calc(var(--bas, 0px) + 18px);
+  left: 50%;
+  transform: translateX(-50%);
   display: grid;
+  justify-items: center;
   gap: 8px;
   width: min(380px, calc(100vw - 32px));
   pointer-events: none;
@@ -2485,7 +2615,7 @@ select:focus {
 @keyframes glisser {
   from {
     opacity: 0;
-    transform: translateY(-8px);
+    transform: translateY(8px);
   }
 }
 
@@ -2653,10 +2783,5 @@ select:focus {
 
   .message-corps {
     padding-left: 16px;
-  }
-
-  .toasts {
-    right: 50%;
-    transform: translateX(50%);
   }
 }

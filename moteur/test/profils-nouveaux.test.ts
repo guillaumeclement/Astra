@@ -168,8 +168,9 @@ test('marchand : sans comptoir, pas d’offre ; un mineur n’en tient pas des d
   }
 });
 
-test('chasseur de reliques : il sonde une relique d’une autre galaxie, qu’un raideur ne regarde pas', () => {
-  const essai = (profil: IdProfil): number => {
+test('chasseur de reliques : il sonde une relique d’une autre galaxie ; un raideur seulement avec `reliquesPartout`', () => {
+  const essai = (profil: IdProfil, partout = false): number => {
+    IA.comportements.reliquesPartout = partout;
     const { m, pa, bot, base } = scene(profil, 2);
     assert.notEqual(base.coord.g, pa.coord.g);
     m.reliques.metal = pa.id;
@@ -179,8 +180,14 @@ test('chasseur de reliques : il sonde une relique d’une autre galaxie, qu’un
     assert.equal(sondes.length, m.stats.sondesReliques);
     return sondes.length;
   };
-  assert.equal(essai('raideur'), 0);
-  assert.equal(essai('chasseur'), 1);
+  const reglage = IA.comportements.reliquesPartout;
+  try {
+    assert.equal(essai('raideur'), 0);
+    assert.equal(essai('chasseur'), 1);
+    assert.equal(essai('raideur', true), 1);
+  } finally {
+    IA.comportements.reliquesPartout = reglage;
+  }
 });
 
 test('chasseur de reliques : la planète qui porte sa relique reçoit des défenses, bien plus qu’une autre', () => {

@@ -37,6 +37,12 @@ export function duree(secondes: number): string {
   return `${sec} s`;
 }
 
+/** Durée d'une unité : sous la seconde, en fraction de seconde (« 0,25 s », « 0,004 s ») ; sinon comme `duree`. */
+export function dureeUnitaire(secondes: number): string {
+  if (secondes >= 1 || secondes <= 0) return duree(secondes);
+  return `${secondes.toLocaleString('fr-FR', { maximumSignificantDigits: 2 })} s`;
+}
+
 const debutDuJour = (d: Date): number => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
 /** Jour d'une date par rapport à aujourd'hui : rien, « demain », « hier », sinon « jeudi 26 » (en entier : « jeu. » se lisait « jeu »). */

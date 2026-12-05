@@ -9,7 +9,8 @@
  *   4. dépense une part du surplus en vaisseaux, défenses, troupes et hackers ;
  *   5. face à une attaque qu'il connaît et peut battre, défend la planète
  *      visée (renfort, rappel) ;
- *   6. pille (et pirate) des cibles rentables déjà espionnées, butin et débris
+ *   6. tient sa place dans une coalition contre un détenteur de relique (appel, promesse, assaut commun) ;
+ *      pille (et pirate) des cibles rentables déjà espionnées, butin et débris
  *      compris, frappe des défenses au missile puis sonde la cible, sonde
  *      l'origine des attaques reçues, et selon son agressivité espionne de
  *      nouvelles cibles ;
@@ -39,6 +40,7 @@ import { abriterApresEspionnage, abriterFaceAuxAttaques, defendre, mettreALAbri,
 import { acheterManques, acheterSoldes, commercer, negocier } from './marche.ts';
 import { intercepterFlottes } from './interceptions.ts';
 import { envahir, libererColonies } from './occupations.ts';
+import { coaliser, enCoalition } from './coalitions.ts';
 import type { Joueur, Monde } from '../types.ts';
 
 /**
@@ -98,8 +100,8 @@ export function penser(m: Monde, j: Joueur, avantLongueAbsence: boolean): number
     simulations: 0,
   };
   m.stats.pensees++;
-  // Tant qu'il vise un objectif, sa flotte passe avant : une plus grande part de son surplus y va.
-  if (objectifEnCours(ctx)) ctx.partMilitaire = Math.max(profil.partMilitaire, Math.min(0.8, profil.partMilitaire * IA.objectifEffort));
+  // Tant qu'il vise un objectif, ou qu'il est d'une coalition, sa flotte passe avant : une plus grande part de son surplus y va.
+  if (objectifEnCours(ctx) || enCoalition(ctx)) ctx.partMilitaire = Math.max(profil.partMilitaire, Math.min(0.8, profil.partMilitaire * IA.objectifEffort));
 
   // Une place de planète libre : le colonisateur passe avant les bâtiments.
   ctx.colonisateur = preparerColonisateur(ctx);
@@ -134,8 +136,11 @@ export function penser(m: Monde, j: Joueur, avantLongueAbsence: boolean): number
   libererColonies(ctx, occupees);
   // Une flotte adverse qu'il voit et peut battre là où elle se pose : il la rattrape (avant les raids : le temps presse).
   intercepterFlottes(ctx, retenues);
+  // Coalition contre un détenteur de relique : l'assaut commun passe avant ses raids.
+  const sondesCoalition = coaliser(ctx, retenues);
   // Un rapport frais est toujours exploité ; l'agressivité décide seulement d'aller chercher de nouvelles cibles.
-  piller(ctx, retenues);
+  // (Sauf réglage du corrupteur, dont les sondes servent d'abord à ses réseaux : voir `Corruption.raids`.)
+  if (profil.corruption?.raids === undefined || bot.rng.chance(profil.corruption.raids)) piller(ctx, retenues);
   // Après les raids (ils passent avant pour les créneaux de flotte) : ce qui manque à la recherche et aux unités.
   approvisionner(ctx);
   lancerReseaux(ctx);
@@ -161,7 +166,7 @@ export function penser(m: Monde, j: Joueur, avantLongueAbsence: boolean): number
     if (espionnees.size > 0) abriterApresEspionnage(ctx, espionnees);
   }
   if (j.rapports.size > 10) oublierVieuxRapports(j, m.t);
-  const attendus = [sondesFrappes, sondesRiposte, sondesCibles].filter((t): t is number => t !== null);
+  const attendus = [sondesFrappes, sondesRiposte, sondesCibles, sondesCoalition].filter((t): t is number => t !== null);
   return attendus.length > 0 ? Math.max(...attendus) : null;
 }
 

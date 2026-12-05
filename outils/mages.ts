@@ -1,4 +1,4 @@
-// Calibrage des sorts de combat (mage offensif, mage défensif, invocateur) par des combats à valeur égale, sans recherche.
+// Calibrage des sorts de combat (mage offensif, mage défensif, invocateur) et des leurres de l'illusionniste par des combats à valeur égale, sans recherche.
 // Usage : node outils/mages.ts [mageOffensif.degatsMagiques=120,mageDefensif.egide=200,invocateur.cout=0.9,...]
 // Seuil : multiple de sa valeur qu'un camp doit engager pour battre l'autre. Même à forces égales, il dépasse 1 :
 // il faut une nette supériorité pour tout détruire en 6 rounds. D'où le rapport de force r = √(seuil adverse / seuil
@@ -93,10 +93,10 @@ for (const [nom, mix] of Object.entries(DEFENSES_TYPES)) console.log(`    ${nom.
 // 2. Mage défensif : une part de la valeur de la flotte en mages, le reste en vaisseaux, contre la même valeur sans mage.
 console.log("\nMage défensif — rapport de force d'une flotte dont une part de la valeur est en mages défensifs, contre la même flotte sans mage");
 const parts = [0.05, 0.1, 0.2, 0.3, 0.5];
-const melee = (mix: Mix, p: number): Mix => {
+const melee = (mix: Mix, p: number, mage = 'mageDefensif'): Mix => {
   const somme = Object.values(mix).reduce((a, b) => a + b, 0);
   const avec: Mix = Object.fromEntries(Object.entries(mix).map(([id, x]) => [id, (x / somme) * (1 - p)]));
-  avec.mageDefensif = p;
+  avec[mage] = p;
   return avec;
 };
 console.log(`  ${''.padEnd(36)} ${parts.map((p) => `${Math.round(p * 100)} %`.padStart(5)).join(' ')}`);
@@ -136,4 +136,46 @@ console.log('  seuil contre défenses (doit dépasser 1)');
 for (const [nom, mix] of Object.entries(DEFENSES_TYPES)) {
   const ks = nombres.map((n) => f(seuil({ invocateur: 1 }, mix, n * prix('invocateur'))).padStart(7));
   console.log(`    ${nom.padEnd(34)} ${ks.join(' ')}`);
+}
+
+// 4. Illusionniste : une part de la valeur de la flotte en illusionnistes, contre un adversaire de même valeur.
+//    Gain de rapport de force par rapport à la même flotte sans illusionniste (1 : rien gagné).
+console.log("\nIllusionniste — gain de rapport de force d'une flotte dont une part de la valeur est en illusionnistes, selon l'adversaire");
+const gain = (mix: Mix, adverse: Mix, p: number): number => {
+  const r = (a: Mix): number => Math.sqrt(seuil(adverse, a, B) / seuil(a, adverse, B));
+  return r(melee(mix, p, 'illusionniste')) / r(mix);
+};
+const PROTEGEES: Record<string, Mix> = {
+  chasseurs: { chasseur: 1 },
+  croiseurs: { croiseur: 1 },
+  cuirassés: { cuirasse: 1 },
+  fleeter: ADVERSES['fleeter (cr 3, cu 2, la 1, int 1)'],
+  raideur: ADVERSES['raideur (ch 2, fr 1, int 1)'],
+  'mages offensifs': { mageOffensif: 1 },
+};
+const TIREURS: Record<string, Mix> = {
+  chasseurs: { chasseur: 1 },
+  croiseurs: { croiseur: 1 },
+  cuirassés: { cuirasse: 1 },
+  lanciers: { lancier: 1 },
+  raideur: ADVERSES['raideur (ch 2, fr 1, int 1)'],
+  fleeter: ADVERSES['fleeter (cr 3, cu 2, la 1, int 1)'],
+};
+for (const [nf, mix] of Object.entries(PROTEGEES)) {
+  console.log(`  ${nf}`.padEnd(38) + parts.map((p) => `${Math.round(p * 100)} %`.padStart(5)).join(' '));
+  for (const [na, adverse] of Object.entries(TIREURS)) console.log(`    contre ${na}`.padEnd(38) + parts.map((p) => f(gain(mix, adverse, p)).padStart(5)).join(' '));
+}
+console.log("  seuil contre défenses (doit dépasser 1), selon la part d'illusionnistes");
+for (const [nf, mix] of Object.entries<Mix>({ croiseurs: { croiseur: 1 }, cuirassés: { cuirasse: 1 }, pilonneurs: { pilonneur: 1 } })) {
+  for (const [nom, d] of Object.entries(DEFENSES_TYPES)) {
+    const ks = [0, ...parts].map((p) => f(seuil(p > 0 ? melee(mix, p, 'illusionniste') : mix, d, B)).padStart(5));
+    console.log(`    ${`${nf} → ${nom}`.padEnd(34)} ${ks.join(' ')}`);
+  }
+}
+console.log("  seuil pour battre des défenses doublées d'illusionnistes (part de la valeur du défenseur)");
+for (const [nf, mix] of Object.entries<Mix>({ croiseurs: { croiseur: 1 }, cuirassés: { cuirasse: 1 }, pilonneurs: { pilonneur: 1 }, chasseurs: { chasseur: 1 } })) {
+  for (const [nom, d] of Object.entries(DEFENSES_TYPES)) {
+    const ks = [0, ...parts].map((p) => f(seuil(mix, p > 0 ? melee(d, p, 'illusionniste') : d, B)).padStart(5));
+    console.log(`    ${`${nf} → ${nom}`.padEnd(34)} ${ks.join(' ')}`);
+  }
 }

@@ -49,14 +49,6 @@ export function Flottes() {
           <button className="bouton" onClick={() => ouvrirSimulateur({})}>
             <Icone nom="cible" taille={16} /> Simulateur
           </button>
-          {etat.planetes.some((p) => p.batiments.portail > 0) && (
-            <button className="bouton" onClick={() => allerA('portail')}>
-              <Icone nom="portail" taille={16} /> Portail
-            </button>
-          )}
-          <button className="bouton bouton-principal" onClick={() => ouvrirEnvoi({})}>
-            <Icone nom="flottes" taille={16} /> Envoyer une flotte
-          </button>
         </>
       }
     >
@@ -69,7 +61,7 @@ export function Flottes() {
             {etat.menaces.map((m) => (
               <li key={m.id} className="flotte menace">
                 <div className="flotte-ligne">
-                  <span className="flotte-mission">{NOMS_MISSIONS[m.mission]}</span>
+                  <span className="flotte-mission">{m.coalition !== undefined ? 'Assaut groupé' : NOMS_MISSIONS[m.mission]}</span>
                   <span>
                     <strong>{m.attaquant}</strong> depuis <LienCoord c={m.origine} /> vers {m.cible.nom} <LienCoord c={m.cible.coord} />
                   </span>
@@ -187,6 +179,16 @@ export function Flottes() {
         </>
       )}
 
+      <div className="envoi-flotte">
+        <button className="bouton bouton-principal" onClick={() => ouvrirEnvoi({})}>
+          <Icone nom="flottes" taille={16} /> Envoyer une flotte
+        </button>
+        {etat.planetes.some((p) => p.batiments.portail > 0) && (
+          <button className="bouton" onClick={() => allerA('portail')}>
+            <Icone nom="portail" taille={16} /> Portail
+          </button>
+        )}
+      </div>
       <h3>En vol</h3>
       {etat.flottes.length === 0 ? (
         <Vide>Aucune flotte en vol.</Vide>
@@ -198,7 +200,7 @@ export function Flottes() {
             return (
               <li key={f.id} className={`flotte ${f.enRetour ? 'retour' : ''}`}>
                 <div className="flotte-ligne">
-                  <span className="flotte-mission">{NOMS_MISSIONS[f.mission]}</span>
+                  <span className="flotte-mission">{f.coalition !== undefined ? 'Assaut groupé' : NOMS_MISSIONS[f.mission]}</span>
                   <span>
                     {f.origine.nom} <LienCoord c={f.origine.coord} /> →{' '}
                     {f.cible.nom ? nomPlanete(f.cible.nom, f.cible.proprietaire, etat.joueur.nom) : 'position libre'} <LienCoord c={f.cible.coord} />
@@ -434,7 +436,24 @@ export function EnvoiFlotte() {
         </label>
       )}
 
-      <h3>Vaisseaux</h3>
+      <div className="titre-actions">
+        <h3>Vaisseaux</h3>
+        {disponibles.length > 0 && (
+          <>
+            {/* Tous les vaisseaux ; les troupes au sol, qui prennent de la soute, se choisissent une à une. */}
+            <button
+              type="button"
+              className="bouton"
+              onClick={() => setNombres((n) => ({ ...n, ...Object.fromEntries(disponibles.filter((id) => !VAISSEAUX[id].terrestre).map((id) => [id, String(surPlace[id] ?? 0)])) }))}
+            >
+              Tout
+            </button>
+            <button type="button" className="bouton" onClick={() => setNombres({})}>
+              Vider
+            </button>
+          </>
+        )}
+      </div>
       {disponibles.length === 0 ? (
         <Vide>Aucun vaisseau sur cette planète.</Vide>
       ) : (

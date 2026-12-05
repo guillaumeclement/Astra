@@ -1,7 +1,8 @@
 /** Aperçu de la planète : identité, stocks et production, et tout ce qui est en cours. */
 import { useState, type ReactNode } from 'react';
-import { BATIMENTS, debitActuel, entrees, facteurEmplacement, IDS_VAISSEAUX, RECHERCHES, RESSOURCES, rythmeArcanes, VAISSEAUX, type LotChantier, type Planete } from '@moteur';
-import { Astre, CompteARebours, ICONE_RESSOURCE, LienCoord, NOM_RESSOURCE, Panneau, Progression, Relique, Rendement, Vide } from '../composants.tsx';
+import { BATIMENTS, debitActuel, entrees, facteurEmplacement, IDS_VAISSEAUX, MISSILES, RECHERCHES, RESSOURCES, rythmeArcanes, VAISSEAUX, type LotChantier, type Planete } from '@moteur';
+import type { VueFlotte } from '@protocole';
+import { Astre, CompteARebours, ICONE_RESSOURCE, LienCoord, NOM_RESSOURCE, Panneau, Progression, Relique, Rendement, TexteRessources, Vide } from '../composants.tsx';
 import { coord, debit, duree, nombre, nomPlanete, nomUnite, NOMS_MISSIONS } from '../format.ts';
 import { Icone } from '../icones.tsx';
 import { stockA, useHorloge, useJeu } from '../jeu.tsx';
@@ -206,7 +207,7 @@ export function Apercu() {
               <ul className="liste-flottes">
                 {etat.menaces.map((m) => (
                   <li key={m.id} className="flotte menace">
-                    <span className="flotte-mission">{NOMS_MISSIONS[m.mission]}</span>
+                    <span className="flotte-mission">{m.coalition !== undefined ? 'Assaut groupé' : NOMS_MISSIONS[m.mission]}</span>
                     <span>
                       {m.attaquant} {coord(m.origine)} → {m.cible.nom} {coord(m.cible.coord)} ·{' '}
                       {m.nbMissiles !== undefined
@@ -230,15 +231,7 @@ export function Apercu() {
           ) : (
             <ul className="liste-flottes">
               {etat.flottes.map((f) => (
-                <li key={f.id} className={`flotte ${f.enRetour ? 'retour' : ''}`}>
-                  <span className="flotte-mission">{NOMS_MISSIONS[f.mission]}</span>
-                  {/* Toujours origine puis cible, comme dans l'onglet Flottes : la flèche donne le sens du trajet. */}
-                  <span>
-                    {f.origine.nom} <LienCoord c={f.origine.coord} /> {f.enRetour ? '←' : '→'}{' '}
-                    {f.cible.nom ? nomPlanete(f.cible.nom, f.cible.proprietaire, etat.joueur.nom) : 'position libre'} <LienCoord c={f.cible.coord} />
-                  </span>
-                  <CompteARebours fin={f.enRetour ? f.retour : f.arrivee} t={t} />
-                </li>
+                <LigneFlotte key={f.id} f={f} t={t} />
               ))}
             </ul>
           )}
@@ -248,6 +241,48 @@ export function Apercu() {
         </div>
       </div>
     </Panneau>
+  );
+}
+
+/** Une de ses flottes en vol. Le chevron déroule sa composition (et sa soute, si elle est chargée). */
+function LigneFlotte({ f, t }: { f: VueFlotte; t: number }) {
+  const { etat } = useJeu();
+  const [ouvert, setOuvert] = useState(false);
+  const unites: [string, number][] = [
+    ...entrees(f.vaisseaux).map(([id, n]): [string, number] => [VAISSEAUX[id].nom, n]),
+    ...entrees(f.missiles ?? {}).map(([id, n]): [string, number] => [MISSILES[id].nom, n]),
+  ];
+  return (
+    <li className={`flotte ${f.enRetour ? 'retour' : ''}`}>
+      <button className={`flotte-deplier ${ouvert ? 'ouvert' : ''}`} title="Composition" aria-expanded={ouvert} onClick={() => setOuvert((o) => !o)}>
+        <Icone nom="droite" taille={16} />
+      </button>
+      <span className="flotte-mission">{f.coalition !== undefined ? 'Assaut groupé' : NOMS_MISSIONS[f.mission]}</span>
+      {/* Toujours origine puis cible, comme dans l'onglet Flottes : la flèche donne le sens du trajet. */}
+      <span>
+        {f.origine.nom} <LienCoord c={f.origine.coord} /> {f.enRetour ? '←' : '→'}{' '}
+        {f.cible.nom ? nomPlanete(f.cible.nom, f.cible.proprietaire, etat.joueur.nom) : 'position libre'} <LienCoord c={f.cible.coord} />
+      </span>
+      <CompteARebours fin={f.enRetour ? f.retour : f.arrivee} t={t} />
+      {ouvert && (
+        <ul className="flotte-detail">
+          {unites.map(([nom, n]) => (
+            <li key={nom}>
+              <span>{nom}</span>
+              <span className="num">{nombre(n)}</span>
+            </li>
+          ))}
+          {RESSOURCES.some((r) => f.cargaison[r] > 0) && (
+            <li className="texte-faible">
+              <span>Soute</span>
+              <span>
+                <TexteRessources r={f.cargaison} />
+              </span>
+            </li>
+          )}
+        </ul>
+      )}
+    </li>
   );
 }
 

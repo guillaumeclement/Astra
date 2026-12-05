@@ -3,6 +3,7 @@
  * pour le prochain, et file laissée avant une longue absence.
  */
 import {
+  FORAGES,
   BATIMENTS,
   DOME,
   FRAPPES,
@@ -26,6 +27,7 @@ import {
   disponible,
   gisementRequis,
   nbUnites,
+  niveauMaxBatiment,
   peutPayer,
   prerequisOk,
   prodEnergie,
@@ -33,6 +35,7 @@ import {
   prodFusion,
   prodProducteur,
   productionHoraire,
+  richesse,
   total,
   valeur,
 } from '../economie.ts';
@@ -209,6 +212,8 @@ function classerBatiments(ctx: Ctx, p: Planete, b: Record<IdBatiment, number>, b
     besoinEnergie = Math.max(besoinEnergie, consoEnergie(id, n + 1) - consoEnergie(id, n));
   }
 
+  for (const [id, roi] of amenagements(ctx, p, b)) options.push([id, roi]);
+
   // Dômes et générateurs voulus : leur consommation compte dans le besoin d'énergie (sinon chacun creuse un déficit).
   const mines = Math.max(b.mineMetal, b.mineCristal);
   const missilesProches = [...j.rapports.values()].some((r) => {
@@ -241,7 +246,7 @@ function classerBatiments(ctx: Ctx, p: Planete, b: Record<IdBatiment, number>, b
     // Réacteur à fission : seulement sur une planète qui extrait de l'uranium (deux jours de combustible comptés).
     const nR = b.reacteurFission;
     const effR =
-      p.gisements.uranium > 0 ?
+      richesse('uranium', { gisements: p.gisements, batiments: b }) > 0 ?
         (prodFission(nR + 1, tech) - prodFission(nR, tech)) /
         (valeur(coutNiveau(BATIMENTS.reacteurFission, nR + 1)) + (consoFission(nR + 1) - consoFission(nR)) * 48 * prixDe(ctx.m, 'uranium'))
       : 0;
@@ -274,7 +279,12 @@ function classerBatiments(ctx: Ctx, p: Planete, b: Record<IdBatiment, number>, b
   soutien('fabriqueMoleculaire', mines >= 22 ? 1 + Math.floor((mines - 22) / 4) : 0, 1.5);
   // Chantier : vite au début (jusqu'à la cible du profil), puis au rythme des mines (cible / 20 par niveau de mine).
   soutien('chantierSpatial', Math.max(Math.min(profil.chantierCible, Math.floor(mines / 2)), Math.floor((mines * profil.chantierCible) / 20)), 1.2);
-  if (p.id === j.planetes[0]) soutien('laboratoire', Math.floor(mines / 2.2), 1.25);
+  const rang = j.planetes.indexOf(p.id);
+  if (rang === 0) soutien('laboratoire', Math.floor(mines / 2.2), 1.25);
+  // Réseau de laboratoires : un laboratoire sur autant de colonies qu'il a de niveaux, les plus anciennes d'abord.
+  else if (rang <= j.recherches.reseauLaboratoires && actif(ctx.m, j, 'reseauLaboratoires')) soutien('laboratoire', Math.floor(mines / IA.pasLaboratoireColonie), 1.1);
+  // Sur une colonie du réseau, ce laboratoire débloque aussi centre d'espionnage et générateurs : seulement avec `annexesColonies`.
+  const annexes = rang === 0 || rang > j.recherches.reseauLaboratoires || !actif(ctx.m, j, 'reseauLaboratoires') || actif(ctx.m, j, 'annexesColonies');
   const ateliers = new Set([...Object.keys(ctx.composition.garnison), ...Object.keys(ctx.composition.magie)].map((id) => VAISSEAUX[id as keyof typeof VAISSEAUX].atelier));
   if (ateliers.has('caserne')) soutien('caserne', Math.floor(mines / 3), 1.1);
   // Un atelier saturé (sa file approche de la limite) passe au niveau suivant en priorité.
@@ -289,15 +299,15 @@ function classerBatiments(ctx: Ctx, p: Planete, b: Record<IdBatiment, number>, b
   // L'arcaniste : la caserne que demandent la tour (2) et l'Entraînement mystique (3), même sans troupes.
   if (arc) soutien('caserne', mines >= tourDes - 2 ? 3 : 0, 1.4);
   // Tout le monde a des crédits à protéger.
-  soutien('centreEspionnage', mines >= 8 ? Math.min(5, 1 + Math.floor((mines - 8) / 5)) : 0, 1.1);
+  if (annexes) soutien('centreEspionnage', mines >= 8 ? Math.min(5, 1 + Math.floor((mines - 8) / 5)) : 0, 1.1);
   // Le corrupteur forme ses espions au centre d'espionnage : il le monte avec ses mines.
   const cor = profil.corruption;
-  if (cor) soutien('centreEspionnage', mines >= cor.des - 2 ? Math.min(12, 2 + Math.floor((mines - cor.des + 2) / 2)) : 0, 1.3);
+  if (cor && annexes) soutien('centreEspionnage', mines >= cor.des - 2 ? Math.min(12, 2 + Math.floor((mines - cor.des + 2) / 2)) : 0, 1.3);
   // Missiles pour les profils offensifs ; générateurs anti-nucléaires pour tous, davantage chez les défensifs.
   if (profil.agressivite >= 0.3) soutien('siloMissiles', mines >= 15 ? Math.min(4, 1 + Math.floor((mines - 15) / 4)) : 0, 1);
   // Générateurs (deux de plus, en priorité, si un voisin à portée a des missiles) et dômes de bouclier
   // (quelques-uns pour tous, davantage chez les défensifs) : seulement si l'énergie suit, sinon la centrale d'abord.
-  if (bilan >= FRAPPES.energieParGenerateur) soutien('generateurBouclier', generateursVoulus, missilesProches ? 1.5 : 1);
+  if (annexes && bilan >= FRAPPES.energieParGenerateur) soutien('generateurBouclier', generateursVoulus, missilesProches ? 1.5 : 1);
   if (bilan >= DOME.energieParDome) soutien('domeBouclier', domesVoulus, 1);
   // Portail : sur ses planètes développées, pour sauter de l'une à l'autre (voir portails.ts).
   soutien('portail', portailVise(ctx, mines), IA.portailPoids);
@@ -308,6 +318,45 @@ function classerBatiments(ctx: Ctx, p: Planete, b: Record<IdBatiment, number>, b
     .filter(([id]) => prerequisOk(j, { batiments: b }, BATIMENTS[id].prerequis) && energieSuffit(id, b, bilan))
     .map(([id, score]) => [id, score * (1 + bot.rng.entre(-bruit, bruit))] as const)
     .sort((x, y) => y[1] - x[1]);
+}
+
+/**
+ * Terraformeur, forage et enrichissement, classés comme les producteurs : le gain de production horaire
+ * (au prix de la bourse, pondéré par l'utilité pour le profil) sur le coût. Le forage se juge avec le puits
+ * ou la mine qu'il rend possible, à `forageNiveauRelatif` des mines de la planète : ce qu'il reste à en
+ * construire entre dans le coût.
+ */
+function amenagements(ctx: Ctx, p: Planete, b: Record<IdBatiment, number>): [IdBatiment, number][] {
+  const { m, j } = ctx;
+  const out: [IdBatiment, number][] = [];
+  const production = (niveaux: Record<IdBatiment, number>, seul?: IdProducteur): number => {
+    const lieu = { temperature: p.temperature, gisements: p.gisements, batiments: niveaux };
+    let v = 0;
+    for (const id of IDS_PRODUCTEURS) {
+      if (seul && id !== seul) continue;
+      const r = PRODUCTEURS[id].ressource;
+      v += prodProducteur(id, niveaux[id], lieu) * prixDe(m, r) * utilite(ctx, r, p);
+    }
+    return v;
+  };
+  const possible = (id: IdBatiment): boolean => gisementRequis(id, { gisements: p.gisements, batiments: b }) && b[id] < niveauMaxBatiment(id, p);
+  const proposer = (id: IdBatiment, gain: number, enPlus = 0): void => {
+    if (gain > 0) out.push([id, gain / (valeur(coutNiveau(BATIMENTS[id], b[id] + 1)) + enPlus)]);
+  };
+  if (actif(m, j, 'terraformeur')) proposer('terraformeur', production({ ...b, terraformeur: b.terraformeur + 1 }) - production(b));
+  if (actif(m, j, 'enrichissement')) proposer('enrichissement', production({ ...b, enrichissement: b.enrichissement + 1 }) - production(b));
+  for (const r of RARES) {
+    const forage = FORAGES[r];
+    const producteur: IdProducteur = r === 'mana' ? 'puitsMana' : 'mineUranium';
+    if (actif(m, j, 'forage') && ctx.rares.has(r) && possible(forage)) {
+      const vise = Math.max(b[producteur], Math.floor(Math.max(b.mineMetal, b.mineCristal) * IA.forageNiveauRelatif));
+      let reste = 0;
+      for (let n = b[producteur] + 1; n <= vise; n++) reste += valeur(coutNiveau(BATIMENTS[producteur], n));
+      const avec = { ...b, [producteur]: vise };
+      proposer(forage, production({ ...avec, [forage]: b[forage] + 1 }, producteur) - production(avec, producteur), reste);
+    }
+  }
+  return out;
 }
 
 /**

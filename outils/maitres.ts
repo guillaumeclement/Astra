@@ -6,7 +6,7 @@ import { IDS_PROFILS } from '../moteur/src/bots/profils.ts';
 
 const { monde: m } = deserialiser(readFileSync(process.argv[2], 'utf8'));
 for (const q of m.planetes) mettreAJour(q, m.t);
-const IDS = ['maitreMagicien', 'envouteur', 'exorciste', 'kamikaze', 'technoPretre', 'mageOffensif', 'mageDefensif', 'invocateur'] as const;
+const IDS = ['maitreMagicien', 'envouteur', 'exorciste', 'kamikaze', 'technoPretre', 'mageOffensif', 'mageDefensif', 'invocateur', 'siphonneur', 'illusionniste'] as const;
 for (const profil of IDS_PROFILS) {
   const js = m.joueurs.filter((j) => j.bot?.profil === profil && !j.bot.inactif);
   const somme: Record<string, number> = {};

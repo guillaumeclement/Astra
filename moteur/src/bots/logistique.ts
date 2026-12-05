@@ -3,6 +3,7 @@
  * et le regroupement des ressources pour un gros bâtiment (`regrouper`).
  */
 import { RESSOURCES, VALEUR, res, type IdRessource, type Res } from '../contenu.ts';
+import { offreDesAutres } from '../bourse.ts';
 import { construireBatiment, envoyerFlotte, sauterPortail } from '../commandes.ts';
 import { capaciteCargo, total, tresor, valeur } from '../economie.ts';
 import { consommation, distance } from '../galaxie.ts';
@@ -50,7 +51,7 @@ export function peutVenir(ctx: Ctx, p: Planete, r: Rare): boolean {
     if (d !== p && donnable(ctx, d, r) * VALEUR[r] >= IA.envoiMinValeur && capaciteCargo(transporteursDe(d), j.recherches.soutes) > 0) return true;
   }
   if (p.batiments.comptoir === 0 || tresor(m, j) < m.bourse.reference[r]) return false;
-  return m.bourse.ordres.some((o) => o.sens === 'vente' && o.ressource === r && o.joueur !== j.id);
+  return offreDesAutres(m, r, 'vente', j.id);
 }
 
 /**

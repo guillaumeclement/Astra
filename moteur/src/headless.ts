@@ -67,7 +67,7 @@ if (o.charger) {
   m = partie.monde;
   console.log(`Partie chargée : ${o.charger} (${mo(texte.length)}, jour ${(m.t / JOUR).toFixed(2)}) en ${(performance.now() - debutCreation).toFixed(0)} ms`);
   if (o.rattraper) {
-    const cible = dateDeJeu(partie.origineMs);
+    const cible = dateDeJeu(partie.origineMs, partie.pauseMs ?? Date.now());
     const avant = m.t;
     const debut = performance.now();
     let palier = 0;

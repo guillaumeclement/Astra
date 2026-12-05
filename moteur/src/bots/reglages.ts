@@ -7,7 +7,7 @@ import { HEURE, JOUR } from '../temps.ts';
 import type { Joueur, Monde } from '../types.ts';
 
 /** Comportements que l'on peut essayer sur la moitié des bots d'un même univers (voir `actif`). */
-export type Comportement = 'simulation' | 'composition' | 'reperage' | 'rancune' | 'defense' | 'objectif' | 'traits' | 'prudence' | 'magieCorrupteur' | 'portail' | 'interception' | 'capture' | 'rareBatiments' | 'fileHackers' | 'recherchesCourtes';
+export type Comportement = 'simulation' | 'composition' | 'reperage' | 'rancune' | 'defense' | 'objectif' | 'traits' | 'prudence' | 'magieCorrupteur' | 'portail' | 'interception' | 'capture' | 'rareBatiments' | 'fileHackers' | 'recherchesCourtes' | 'coalition' | 'reseauLaboratoires' | 'cryptographie' | 'postcombustion' | 'fortification' | 'annexesColonies' | 'siphonneurs' | 'illusionnistes' | 'cuirasseNucleaire' | 'terraformeur' | 'forage' | 'enrichissement' | 'aura' | 'reliquesPartout';
 
 export const IA = {
   // ── Comportements ─────────────────────────────────────────────────────────
@@ -52,8 +52,53 @@ export const IA = {
    *   qui durent `rechercheCourteFacteur` fois moins (voir recherches.ts). Avant, le laboratoire d'un vieux
    *   bot restait pris 14 à 70 jours (232 pour le pire) par la recherche la plus en retard sur son objectif,
    *   et celui des corrupteurs par l'Espionnage : leur Informatique restait sous 10.
+   * - coalition : contre le détenteur d'une relique hors de sa portée, il ouvre un appel ou promet sa flotte à
+   *   celui qui en a ouvert un, s'arme, puis part à l'assaut avec les autres quand le combat commun, simulé,
+   *   est gagné et que ce qu'il en attend, plus la part qu'il accepte d'y laisser, couvre ses pertes (voir
+   *   coalitions.ts). Mesuré le 02/12/2026 (400 bots, un an, deux graines) : reliques volées 296 / 327 fois au lieu
+   *   de 85 / 91, pillage +43 / +33 %, +10 % de points à l'essai (de −0 à +20 %). Mis en service par le joueur (02/12/2026).
+   * - reseauLaboratoires, cryptographie, postcombustion, fortification (03/12/2026) : il vise la recherche du même
+   *   nom (voir `recherchesVisees`). Coupé, il ne la lance jamais, et l'univers est celui d'avant ces recherches.
+   *   Avec le réseau, il bâtit aussi un laboratoire sur autant de colonies qu'il a de niveaux (voir batiments.ts).
+   * - annexesColonies : sur une colonie dont le laboratoire vient du réseau, il bâtit aussi ce que ce laboratoire
+   *   débloque, centre d'espionnage et générateurs anti-nucléaires. Coupé, il ne les bâtit que là où il les bâtissait
+   *   avant le réseau. Mesuré le 03/12/2026 (400 bots, un an, deux graines, le réseau seul en service) : ces annexes
+   *   doublent les hackers (+113 / +95 % en moyenne sur l'année), font prendre 20 à 26 fois plus d'espions
+   *   (corruption −75 / −76 %) et arrêtent 3,7 à 3,8 fois plus de missiles (frappes −63 / −61 %). Coupé, les quatre
+   *   recherches en service : corruption −4 / −2 %, frappes −4 / +8 %, hackers +12 / +16 %, et 22 % de recherches
+   *   terminées en plus au lieu de 17 et 18 %. Coupé par le joueur (03/12/2026).
+   * - siphonneurs, illusionnistes (03/12/2026) : il forme l'unité du même nom, au poids que lui donne son profil
+   *   (voir `siphonneurs` et `illusionnistes` dans profils.ts), et s'en sert : des siphonneurs embarquent pour le butin
+   *   que ses soutes n'emportent pas, des illusionnistes accompagnent sa flotte contre une cible qui a des unités
+   *   en position et restent en position chez un profil à défense magique (voir raids.ts, defense.ts). Coupé, il
+   *   n'en forme pas, et l'univers est celui d'avant ces unités. Sur un an (400 bots, graines 1 / 2), en service
+   *   contre coupés : pillage +26 / +9 %, somme des points −3 / −15 %, 1,0 / 0,5 % du pillage siphonné,
+   *   15 M de leurres touchés ; par profil, peu de choses tiennent sur les deux graines (voir moteur/README.md).
+   *   À l'essai dans un même univers (un an, deux graines), ni l'un ni l'autre ne change les points des bots qui
+   *   les forment : siphonneurs +4 % au jour 180 (de −31 à +84 %), illusionnistes +1 % (de −12 à +15 %).
+   * - terraformeur, forage, enrichissement (03/12/2026) : il compte le bâtiment du même nom parmi ses projets,
+   *   classé comme une mine, au gain de production sur le coût (voir `amenagements` dans batiments.ts). Le forage
+   *   ne vaut que là où la planète n'a pas de gisement : il se juge avec le puits ou la mine qu'il faudra
+   *   construire dessus (`forageNiveauRelatif`). Coupés, il ne les bâtit jamais, et l'univers est celui
+   *   d'avant ces bâtiments. L'enrichissement demande un terraformeur : `terraformeur` coupé, il n'enrichit pas.
+   *   Sur un an (400 bots, graines 1 / 2), en service contre coupés, avec les coûts d'abord pour moitié en
+   *   crédits : production des bâtiments +22 / +27 %, somme des points +19 / +6 % ; mais le stock de crédits
+   *   des bots tombait de 138 / 106 G à 27 / 20 G, ils lançaient presque deux fois moins de flottes, et les
+   *   profils paisibles perdaient l'essentiel de leur flotte et de leurs troupes. Coûts passés en métal
+   *   (04/12/2026) : production des bâtiments +34 / +37 %, uranium produit ×2,8 / ×3,2, mana ×1,9, somme des
+   *   points +35 / +53 % ; stock de crédits 94 / 114 G, flottes lancées −11 / −7 %, et mineurs, tortues et
+   *   marchands gardent leur flotte (voir moteur/README.md).
+   * - cuirasseNucleaire (04/12/2026) : les profils à flotte de ligne (fleeter, conquérant, chasseur) comptent le
+   *   cuirassé nucléaire dans leur composition (`Profil.cuirassesNucleaires`). Coupé, leur flotte est celle d'avant.
+   * - aura (04/12/2026) : quand son envoi emporte des lanceurs de sorts, des maîtres embarquent avec eux, un pour
+   *   `MAGIE.lanceursParMaitre`, `partMaitresEnRaid` de ceux de la planète au plus (voir `embarquerMaitres`).
+   *   Coupé, ses maîtres restent tous à la tour, comme avant.
+   * - reliquesPartout (04/12/2026, voulu par le joueur) : tous les profils voient les reliques dans toutes les
+   *   galaxies, comme le chasseur ; ils sondent, convoitent et appellent à la coalition contre la plus proche en
+   *   distance de vol. Coupé, seuls les chasseurs les voient hors de leur galaxie, les autres à `rayonRelique`
+   *   systèmes de leur base des raids.
    */
-  comportements: { simulation: true, composition: false, reperage: true, rancune: true, defense: false, objectif: false, traits: true, prudence: true, magieCorrupteur: true, portail: false, interception: false, capture: false, rareBatiments: true, fileHackers: true, recherchesCourtes: true } as Record<
+  comportements: { simulation: true, composition: false, reperage: true, rancune: true, defense: false, objectif: false, traits: true, prudence: true, magieCorrupteur: true, portail: false, interception: false, capture: false, rareBatiments: true, fileHackers: true, recherchesCourtes: true, coalition: true, reseauLaboratoires: true, cryptographie: true, postcombustion: true, fortification: true, annexesColonies: false, siphonneurs: true, illusionnistes: true, cuirasseNucleaire: true, terraformeur: true, forage: true, enrichissement: true, aura: true, reliquesPartout: true } as Record<
     Comportement,
     boolean
   >,
@@ -85,6 +130,26 @@ export const IA = {
   /** Une recherche plus longue que cela attend que soient faites celles qui durent `rechercheCourteFacteur` fois moins. */
   rechercheLongue: JOUR,
   rechercheCourteFacteur: 10,
+  /**
+   * Technologies du 3 décembre 2026 : un niveau visé tous les `pas…` niveaux de sa meilleure mine de métal.
+   * - Réseau de laboratoires : au plus un niveau par colonie ; une colonie du réseau monte son laboratoire à
+   *   un niveau pour `pasLaboratoireColonie` de mines.
+   * - Cryptographie : `pasCryptoHackers` pour les profils qui mettent au moins `partHackersCrypto` de leur
+   *   trésor en hackers, `pasCrypto` pour les autres.
+   * - Postcombustion : `pasPostcombustionOffensif` pour les profils offensifs, `pasPostcombustion` pour les autres.
+   * - Fortification : `pasFortificationDefensif` pour les profils qui mettent au moins `partDefenseFortification`
+   *   de leur surplus en défenses, `pasFortification` pour ceux qui en ont moins, rien pour ceux qui n'en ont pas.
+   */
+  pasReseau: 5,
+  pasLaboratoireColonie: 3,
+  pasCryptoHackers: 3,
+  pasCrypto: 6,
+  partHackersCrypto: 0.15,
+  pasPostcombustionOffensif: 4,
+  pasPostcombustion: 8,
+  pasFortificationDefensif: 3,
+  pasFortification: 6,
+  partDefenseFortification: 0.1,
 
   // ── Unités ────────────────────────────────────────────────────────────────
 
@@ -104,6 +169,12 @@ export const IA = {
    * dans ses constructions : il n'achète pas des unités qu'il recevrait dans des mois.
    */
   attenteAtelierMax: JOUR,
+  /**
+   * Hackers qu'un bot commande au plus par jour de jeu, toutes planètes confondues (comportement `fileHackers`).
+   * Tant qu'une unité prenait au moins une seconde, sa file d'un jour le bornait à 86 400 par centre ; ce plancher
+   * retiré (4 décembre 2026), le joueur a fixé la moitié. Le quota se reconstitue en continu, sans dépasser un jour.
+   */
+  hackersParJour: 43_200,
 
   // ── Composition adaptative ────────────────────────────────────────────────
 
@@ -143,6 +214,11 @@ export const IA = {
 
   // ── Portail ───────────────────────────────────────────────────────────────
 
+  // ── Forage ─────────────────────────────────────────────────────────────
+
+  /** Niveau du puits ou de la mine avec lequel un forage se juge, en part des mines de la planète (au moins son niveau actuel). */
+  forageNiveauRelatif: 0.6,
+
   /** Mine (métal ou cristal) à partir de laquelle une planète veut un portail, si une autre en a un ou en veut un aussi. */
   portailDes: 20,
   /** Niveaux de portail visés en plus par niveau de mine : son prix (×2 par niveau) suit alors celui des mines, à deux mines environ. */
@@ -175,7 +251,7 @@ export const IA = {
   attraitRelique: 3,
   /** Même sans production de sa ressource, une relique vaut au moins ce multiple de son seuil de raid. */
   reliqueMin: 10,
-  /** Une relique se vise à cette distance au plus de sa base des raids (en systèmes). */
+  /** Une relique se vise à cette distance au plus de sa base des raids (en systèmes), quand `reliquesPartout` est coupé. */
   rayonRelique: 50,
   /** Pas de nouvelles sondes tant que le dernier rapport sert encore pour un raid (voir `piller`). */
   reliqueResondage: 3 * HEURE,
@@ -189,6 +265,50 @@ export const IA = {
    */
   ecartMilitaireRelique: 2,
 
+  // ── Coalition ─────────────────────────────────────────────────────────────
+
+  /**
+   * Il n'ouvre un appel que contre un détenteur installé : sa planète garde une relique depuis ce délai au moins,
+   * divisé par le nombre de reliques qu'il détient (dix jours pour une, cinq pour deux, un jour et demi pour les
+   * sept : qui les accumule est visé plus vite). Sans délai (essai du 02/12/2026, 400 bots, deux graines), les
+   * reliques changeaient de mains 600 fois le premier mois au lieu de 40 à 58 : tout détenteur du moment était visé.
+   * Délai divisé, choisi par le joueur (02/12/2026) contre le même délai pour tous (`coalitionRegneParRelique` à
+   * faux) ; sur un an : jamais les sept chez un même joueur (1 et 5 jours avant), 351 / 554 vols au lieu de 296 / 327.
+   */
+  coalitionRegne: 10 * JOUR,
+  coalitionRegneParRelique: true,
+  /** Flotte minimale (valeur) pour ouvrir un appel ou y promettre : en dessous, il n'apporterait rien. */
+  coalitionFlotteMin: 50_000,
+  /** Il refait sa promesse quand sa flotte a changé de cette part, ou qu'elle date de plus que `coalitionPromesseAge`. */
+  coalitionEcartPromesse: 0.1,
+  coalitionPromesseAge: JOUR,
+  /** Le chef sonde la planète visée au plus à cet intervalle tant qu'aucun assaut n'est lancé, et à celui-ci pendant un assaut. */
+  coalitionSondage: 12 * HEURE,
+  coalitionResondage: 6 * HEURE,
+  /** Part de chaque flotte promise sur laquelle on compte : toutes ne seront pas au rendez-vous. */
+  coalitionPresence: 0.8,
+  /** Sous ce rapport entre la valeur promise (ainsi réduite) et celle que le rapport montre sur la planète, le chef ne simule même pas. */
+  coalitionRapportMin: 0.7,
+  /** Rendez-vous fixé par le chef : le temps que chacun passe se connecter. */
+  coalitionDelai: 18 * HEURE,
+  /** Dans ce délai avant le rendez-vous, seules comptent les flottes déjà en route. */
+  coalitionDernierDelai: 2 * HEURE,
+  /**
+   * Tirages d'un assaut simulé quand des sorts au hasard s'en mêlent : deux suffisent, les mages s'y comptent par
+   * milliers et leurs tirages se compensent (six, comme pour un raid, prenaient un tiers du temps de calcul).
+   */
+  coalitionTirages: 2,
+  /** En route, il fait demi-tour si l'assaut simulé n'est plus gagné au moins cette part des tirages. */
+  coalitionRenoncement: 0.5,
+  /**
+   * Part de ce qu'il engage qu'il accepte de perdre pour faire tomber le détenteur, en plus de ce qu'il y gagne.
+   * À zéro, il ne part que si l'assaut lui rapporte plus qu'il ne lui coûte : mesuré ainsi (02/12/2026), le chef
+   * partait seul et faisait demi-tour, et un détenteur s'installait dès le jour 47 à 87 pour le reste de l'année.
+   */
+  coalitionSacrifice: 0.3,
+  /** Part des débris du combat qu'il compte ramasser, en proportion de ce qu'il engage (les autres y viennent aussi). */
+  coalitionDebris: 0.5,
+
   // ── Raids ─────────────────────────────────────────────────────────────────
 
   /** Gain minimal d'un raid, par niveau de sa meilleure mine de métal (+1) : en dessous, il ne vaut pas le déplacement. */
@@ -199,6 +319,8 @@ export const IA = {
   surplusRaid: 1.5,
   /** Part de chaque type de troupe qui peut partir en raid : le reste garde la planète. */
   partTroupesEnRaid: 0.5,
+  /** Part des maîtres magiciens d'une planète qui peuvent partir en raid pour leur aura : les autres continuent de former. */
+  partMaitresEnRaid: 0.5,
   /** Champs de débris visés au plus par réveil (en plus des recycleurs qui suivent les attaques). */
   recyclagesMax: 3,
   /** En dessous, un champ ne vaut pas le trajet. */

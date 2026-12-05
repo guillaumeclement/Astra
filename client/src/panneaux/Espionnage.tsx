@@ -22,7 +22,7 @@ import {
 } from '@moteur';
 import type { VueReseau } from '@protocole';
 import { CompteARebours, Cout, LienCoord, Panneau, Vide } from '../composants.tsx';
-import { compact, coord, duree, nombre, nomPlanete } from '../format.ts';
+import { compact, coord, duree, dureeUnitaire, nombre, nomPlanete } from '../format.ts';
 import { ICONE_AGENT, Icone } from '../icones.tsx';
 import { Vignette } from '../illustrations.tsx';
 import { stockA, useHorloge, useJeu } from '../jeu.tsx';
@@ -87,7 +87,7 @@ export function Espionnage() {
               <p className="carte-description">{DESCRIPTION_AGENT[id]}</p>
               <div className="carte-cout">
                 <Cout cout={def.cout} stock={stock} />
-                <span className="duree">{duree(dureeUnite(etat, def.cout, planete.batiments[def.atelier], planete.batiments.fabriqueMoleculaire))} / unité</span>
+                <span className="duree">{dureeUnitaire(dureeUnite(etat, def.cout, planete.batiments[def.atelier], planete.batiments.fabriqueMoleculaire))} / unité</span>
               </div>
               {ok ? (
                 <CommandeUnites id={id} nom={def.nom} cout={def.cout} stock={stock} />

@@ -13,6 +13,7 @@ import {
   ajouterDebrisDe,
   capaciteCargo,
   capaciteLibre,
+  capaciteSiphon,
   encombrement,
   entrees,
   hackersDe,
@@ -26,7 +27,7 @@ import {
 import { consommation, distance, dureeVol, vitesseFlotte } from '../galaxie.ts';
 import { cleCoord, coordDeCle, maxFlottes } from '../monde.ts';
 import { IA, actif } from './reglages.ts';
-import { type Ctx, TRANSPORTEURS, combattantAuSol, flotteDeCombat, forceDeRaid, meilleurePlanete, noterBesoin, protege, transporteursPour } from './contexte.ts';
+import { type Ctx, TRANSPORTEURS, combattantAuSol, flotteDeCombat, forceDeRaid, hackersPourSurclasser, meilleurePlanete, noterBesoin, protege, suitLaFlotte, transporteursPour } from './contexte.ts';
 import { siloAPortee } from './unites.ts';
 import { noterFerme, rivauxAPortee, sonder, valeurReliques, vitessePourArriverApres } from './reperage.ts';
 import { prixDe } from './marche.ts';
@@ -136,7 +137,7 @@ export function piller(ctx: Ctx, retenues: ReadonlySet<number>): void {
       // Passée sous la protection des débutants depuis le rapport : l'envoi serait refusé.
       if (protege(ctx, m.joueurs[cible.proprietaire])) return null;
       const dist = distance(origine.coord, cible.coord);
-      const pirate = hackers > (r.agents?.hacker ?? 0) ? r.ressources.credits * REGLES.tauxPiratage * VALEUR.credits : 0;
+      const pirate = profil.corruption?.pirate !== false && hackers >= hackersPourSurclasser(j, r) ? r.ressources.credits * REGLES.tauxPiratage * VALEUR.credits : 0;
       // Les technologies adverses : celles du rapport pour qui simule, sinon estimées égales aux siennes.
       const risque = puissance(simule && r.recherches ? adversaireDe(r.recherches) : j, r.vaisseaux, r.defenses, r.dome ?? 0);
       const requis = profil.marge * risque;
@@ -175,14 +176,18 @@ export function piller(ctx: Ctx, retenues: ReadonlySet<number>): void {
         // Rien à emporter ni personne en position : un seul vaisseau suffit à prendre la relique.
         if (!envoi && relique > 0 && risque === 0) envoi = porteur(origine.vaisseaux);
         partiel = part < 1;
-        if (envoi && risque > 0) embarquerMages(envoi, origine.vaisseaux, r, total(butin), soutes, j.recherches.arcanes);
+        if (envoi && risque > 0) embarquerMages(envoi, origine.vaisseaux, r, total(butin), soutes, j.recherches.arcanes, actif(m, j, 'illusionnistes'));
+        // Le butin que les soutes n'emportent pas : des siphonneurs l'envoient.
+        if (envoi && actif(m, j, 'siphonneurs')) embarquerSiphonneurs(envoi, origine.vaisseaux, total(butin), soutes, j.recherches.arcanes);
+        // Des maîtres pour l'aura, dans la place qui reste.
+        if (envoi && actif(m, j, 'aura')) embarquerMaitres(envoi, origine.vaisseaux, total(butin), soutes, j.recherches.arcanes);
         if (envoi) {
           // Contre une cible défendue, munitions si l'uranium ne manque pas (indispensables si la marge est juste).
           const uranium = uraniumMunitions(envoi);
           munitions = munissable && risque > 0 && origine.stock.uranium >= 2 * uranium;
           if (risque > 0 && forceAssaut < besoin && !munitions) envoi = null;
           else {
-            const emporte = Math.min(1, capaciteLibre(envoi, soutes) / Math.max(1, total(butin)));
+            const emporte = Math.min(1, (capaciteLibre(envoi, soutes) + capaciteSiphon(envoi, j.recherches.arcanes)) / Math.max(1, total(butin)));
             // La flotte adverse en position est détruite : ses débris, autant que les recycleurs en emportent.
             const d = capaciteRecycleurs > 0 ? debrisDe(r.vaisseaux) : res();
             const recycle = valeur(d) * Math.min(1, capaciteRecycleurs / Math.max(1, total(d)));
@@ -365,7 +370,7 @@ export function graineSimulation(t: number, joueur: number, planete: number): nu
 }
 
 /** Ces unités, chaque type réduit à cette part (arrondie au-dessus). */
-function fraction(v: Vaisseaux, part: number): Vaisseaux {
+export function fraction(v: Vaisseaux, part: number): Vaisseaux {
   const out: Vaisseaux = {};
   for (const [id, n] of entrees(v)) out[id] = Math.min(n, Math.ceil(n * part));
   return out;
@@ -394,7 +399,7 @@ function suivreAvecRecycleurs(ctx: Ctx, origine: Planete, cible: Coord, debris: 
  * `auSol` (arcanistes) : ses mages n'ont pas de vaisseaux de combat pour les porter ; les transporteurs
  * ajoutés les emportent d'abord, puis le butin.
  */
-function composerRaid(dispo: Vaisseaux, combat: Vaisseaux, butin: number, defendue: boolean, soutes: number, auSol = false): Vaisseaux | null {
+export function composerRaid(dispo: Vaisseaux, combat: Vaisseaux, butin: number, defendue: boolean, soutes: number, auSol = false): Vaisseaux | null {
   const envoi: Vaisseaux = defendue ? { ...combat } : {};
   let soute = auSol ? capaciteCargo(envoi, soutes) - encombrement(envoi) : capaciteLibre(envoi, soutes);
   for (const id of TRANSPORTEURS) {
@@ -424,7 +429,7 @@ function composerRaid(dispo: Vaisseaux, combat: Vaisseaux, butin: number, defend
  *   butin. La soute disponible est celle de la flotte de combat et de tous les
  *   transporteurs de la planète.
  */
-function embarquerTroupes(dispo: Vaisseaux, combat: Vaisseaux, r: Rapport, butin: number, flotteSuffit: boolean, soutes: number, part: number): Vaisseaux {
+export function embarquerTroupes(dispo: Vaisseaux, combat: Vaisseaux, r: Rapport, butin: number, flotteSuffit: boolean, soutes: number, part: number): Vaisseaux {
   const adverses: Partial<Record<IdUnite, number>> = { ...r.vaisseaux, ...r.defenses };
   const auSol = nbUnites(r.defenses ?? {}) > 0 || entrees(r.vaisseaux ?? {}).some(([id]) => VAISSEAUX[id].terrestre);
   if (flotteSuffit && !auSol) return {};
@@ -476,10 +481,13 @@ function utiliteContre(id: IdVaisseau, adverses: Partial<Record<IdUnite, number>
  * techno-prêtres (un par cible que les kamikazes laissent : chacun en emporte
  * une en tombant). Puis des mages défensifs, la moitié de ceux de la planète
  * au plus, jusqu'à un quart de la valeur de l'envoi : au-delà, leur égide
- * rapporte de moins en moins par mage (voir `outils/mages.ts`). Les maîtres
- * restent : ils forment les suivants.
+ * rapporte de moins en moins par mage (voir `outils/mages.ts`). Enfin, si
+ * `illusionnistes`, des illusionnistes contre une cible qui a des unités
+ * armées en position (les défenses ne visent pas leurs leurres) : la moitié
+ * de ceux de la planète au plus, jusqu'à un sixième de la valeur de l'envoi.
+ * Les maîtres restent : ils forment les suivants (sauf ceux de l'aura : voir `embarquerMaitres`).
  */
-function embarquerMages(envoi: Vaisseaux, dispo: Vaisseaux, r: Rapport, butin: number, soutes: number, arcanes: number): void {
+export function embarquerMages(envoi: Vaisseaux, dispo: Vaisseaux, r: Rapport, butin: number, soutes: number, arcanes: number, illusionnistes = false): void {
   const adverses = r.vaisseaux ?? {};
   const magesAdverses = (adverses.envouteur ?? 0) + (adverses.kamikaze ?? 0);
   // Cibles possibles des sorts qui détruisent : ni unités magiques ni léviathan.
@@ -517,6 +525,13 @@ function embarquerMages(envoi: Vaisseaux, dispo: Vaisseaux, r: Rapport, butin: n
           Math.floor(valeur(sommeCouts(envoi, VAISSEAUX)) / 3 / valeur(VAISSEAUX.mageDefensif.cout)),
         ),
     ],
+    [
+      'illusionniste',
+      () =>
+        illusionnistes && entrees(adverses).some(([id]) => VAISSEAUX[id].attaque > 0 || VAISSEAUX[id].degatsMagiques) ?
+          Math.min(Math.floor((dispo.illusionniste ?? 0) * IA.partTroupesEnRaid), Math.floor(valeur(sommeCouts(envoi, VAISSEAUX)) / 6 / valeur(VAISSEAUX.illusionniste.cout)))
+        : 0,
+    ],
   ];
   for (const [id, voulu] of voulus) {
     const parUnite = VAISSEAUX[id].encombrement ?? 0;
@@ -525,6 +540,39 @@ function embarquerMages(envoi: Vaisseaux, dispo: Vaisseaux, r: Rapport, butin: n
     envoi[id] = n;
     place -= n * parUnite;
   }
+}
+
+/**
+ * Des siphonneurs embarquent pour le butin que les soutes de l'envoi n'emportent pas : juste assez pour ce qui
+ * manque (chacun prend sa place en soute), autant que l'envoi peut en porter. Ils envoient leur part sur la
+ * planète de départ après la victoire (voir `piller` dans flottes.ts).
+ */
+export function embarquerSiphonneurs(envoi: Vaisseaux, dispo: Vaisseaux, butin: number, soutes: number, arcanes: number): void {
+  const presents = dispo.siphonneur ?? 0;
+  if (presents === 0) return;
+  const parSiphonneur = capaciteSiphon({ siphonneur: 1 }, arcanes);
+  const place = VAISSEAUX.siphonneur.encombrement ?? 0;
+  const manque = butin - capaciteLibre(envoi, soutes);
+  if (manque <= 0 || parSiphonneur <= place) return;
+  const libre = capaciteCargo(envoi, soutes) - encombrement(envoi);
+  const n = Math.min(presents, Math.ceil(manque / (parSiphonneur - place)), place > 0 ? Math.floor(libre / place) : presents);
+  if (n > 0) envoi.siphonneur = n;
+}
+
+/**
+ * Aura : des maîtres embarquent pour les lanceurs de sorts de l'envoi, un pour `MAGIE.lanceursParMaitre`,
+ * `IA.partMaitresEnRaid` de ceux de la planète au plus (les autres continuent de former), dans la place que le
+ * butin laisse. Les siphonneurs, qui restent à bord, ne comptent pas. Sans Maîtrise des arcanes, l'aura est nulle.
+ */
+export function embarquerMaitres(envoi: Vaisseaux, dispo: Vaisseaux, butin: number, soutes: number, arcanes: number): void {
+  if (arcanes <= 0) return;
+  let lanceurs = 0;
+  for (const [id, n] of entrees(envoi)) if (VAISSEAUX[id].sort && VAISSEAUX[id].sort !== 'siphon') lanceurs += n;
+  if (lanceurs === 0) return;
+  const parMaitre = VAISSEAUX.maitreMagicien.encombrement ?? 0;
+  const place = capaciteCargo(envoi, soutes) - encombrement(envoi) - butin;
+  const n = Math.min(Math.floor((dispo.maitreMagicien ?? 0) * IA.partMaitresEnRaid), Math.ceil(lanceurs / MAGIE.lanceursParMaitre), parMaitre > 0 ? Math.floor(place / parMaitre) : 0);
+  if (n > 0) envoi.maitreMagicien = n;
 }
 
 /** L'unité la moins chère capable de voler seule : elle porte un piratage, quitte à ne pas revenir. */
@@ -598,7 +646,7 @@ export function rassemblerFlotte(ctx: Ctx): void {
     if (profil.arcanes) {
       const soutes = j.recherches.soutes;
       const mages: Vaisseaux = {};
-      for (const [id, n] of entrees(p.vaisseaux)) if (combattantAuSol(id)) mages[id] = n;
+      for (const [id, n] of entrees(p.vaisseaux)) if (combattantAuSol(id) || suitLaFlotte(id)) mages[id] = n;
       const porteurs = transporteursPour(p.vaisseaux, encombrement(mages) - capaciteCargo(envoi, soutes), soutes);
       let place = capaciteCargo(envoi, soutes) + capaciteCargo(porteurs, soutes);
       for (const [id, n] of entrees(mages)) {
@@ -608,7 +656,7 @@ export function rassemblerFlotte(ctx: Ctx): void {
         envoi[id] = k;
         place -= k * parUnite;
       }
-      if (nbUnites(porteurs) > 0 && entrees(envoi).some(([id]) => combattantAuSol(id))) Object.assign(envoi, porteurs);
+      if (nbUnites(porteurs) > 0 && entrees(envoi).some(([id]) => combattantAuSol(id) || suitLaFlotte(id))) Object.assign(envoi, porteurs);
     }
     const v = valeur(sommeCouts(envoi, VAISSEAUX));
     if (v < seuil) continue;

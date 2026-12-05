@@ -6,10 +6,10 @@ import { useEffect, useState } from 'react';
 import { RELIQUES, RESSOURCES } from '@moteur';
 import type { VueClassement, VueEtat } from '@protocole';
 import { api } from '../api.ts';
-import { NOM_RESSOURCE, Onglets, Panneau, Relique, Statut } from '../composants.tsx';
-import { coord, nombre } from '../format.ts';
+import { CompteARebours, NOM_RESSOURCE, Onglets, Panneau, Relique, Statut } from '../composants.tsx';
+import { aHeure, compact, coord, duree, nombre } from '../format.ts';
 import { Icone } from '../icones.tsx';
-import { useJeu } from '../jeu.tsx';
+import { useHorloge, useJeu } from '../jeu.tsx';
 
 type TypeClassement = VueClassement['type'];
 
@@ -71,7 +71,10 @@ export function Classement() {
         ]}
       />
       {type === 'reliques' ? (
-        <TableauReliques reliques={etat.reliques} />
+        <>
+          <TableauReliques reliques={etat.reliques} />
+          <Coalitions />
+        </>
       ) : (
         <table className="tableau classement">
           <thead>
@@ -106,7 +109,10 @@ export function Classement() {
 
 /** Les sept reliques : la ressource, son détenteur, sa planète, le bonus (davantage pour qui les a toutes). */
 function TableauReliques({ reliques }: { reliques: VueEtat['reliques'] }) {
-  const { voirSysteme } = useJeu();
+  const { voirSysteme, etat, commande } = useJeu();
+  // Une coalition au plus par joueur, un appel au plus par planète.
+  const libre = !etat.coalitions.some((c) => c.membre && c.repos === null);
+  const visees = new Set(etat.coalitions.map((c) => c.planete.id));
   const detenteurs = new Set(reliques.map((x) => x.detenteur?.id));
   const complet = reliques.length === RESSOURCES.length && detenteurs.size === 1 && !detenteurs.has(undefined);
   const bonus = Math.round(100 * (complet ? RELIQUES.bonusComplet : RELIQUES.bonus));
@@ -117,7 +123,11 @@ function TableauReliques({ reliques }: { reliques: VueEtat['reliques'] }) {
           <th>Relique</th>
           <th>Détenteur</th>
           <th>Planète</th>
+          <th className="num" title="Temps passé chez ce détenteur">
+            Depuis
+          </th>
           <th className="num">Production</th>
+          <th />
         </tr>
       </thead>
       <tbody>
@@ -144,10 +154,115 @@ function TableauReliques({ reliques }: { reliques: VueEtat['reliques'] }) {
                 Pas encore apparue
               </td>
             )}
+            <td className="num texte-faible">{x.planete ? duree(Math.max(0, etat.t - x.depuis)) : ''}</td>
             <td className="num">+{bonus} %</td>
+            <td className="num">
+              {libre && x.planete && x.detenteur && x.detenteur.statut !== 'moi' && !visees.has(x.planete.id) && (
+                <button
+                  className="bouton"
+                  title="Ouvrir un appel : d'autres joueurs peuvent y promettre leur flotte"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void commande({ action: 'appel', cible: x.planete!.id }, 'Appel ouvert');
+                  }}
+                >
+                  Appeler
+                </button>
+              )}
+            </td>
           </tr>
         ))}
       </tbody>
     </table>
+  );
+}
+
+/** Les coalitions en cours : la cible, ce qui est promis, l'assaut en route. Publiques : leur cible les voit aussi. */
+function Coalitions() {
+  const { etat, commande, ouvrirAssaut, voirSysteme } = useJeu();
+  const t = useHorloge();
+  if (etat.coalitions.length === 0) return null;
+  const engage = etat.coalitions.some((c) => c.membre && c.repos === null);
+  return (
+    <>
+      <h3>Coalitions</h3>
+      <table className="tableau classement reliques">
+        <thead>
+          <tr>
+            <th>Cible</th>
+            <th>Chef</th>
+            <th className="num" title="Valeur des flottes promises">
+              Promis
+            </th>
+            <th className="num" title="Valeur en position sur la planète, d'après le dernier rapport partagé (membres)">
+              Sur place
+            </th>
+            <th>Assaut</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {etat.coalitions.map((c) => {
+            const enRoute = c.rendezVous !== null && c.rendezVous > t;
+            const contreMoi = c.detenteur.statut === 'moi';
+            return (
+              <tr key={c.id} className={contreMoi ? 'ligne-moi' : c.repos !== null ? 'ligne-inactif' : ''} onClick={() => voirSysteme(c.planete.coord.g, c.planete.coord.s)}>
+                <td>
+                  {c.reliques.map((r) => (
+                    <Relique key={r} r={r} />
+                  ))}
+                  {c.detenteur.nom} <Statut statut={c.detenteur.statut} /> <span className="texte-faible">{coord(c.planete.coord)}</span>
+                </td>
+                <td>
+                  {c.chef.nom} <Statut statut={c.chef.statut} />
+                </td>
+                <td className="num">
+                  {compact(c.promis)} <span className="texte-faible">({c.promesses})</span>
+                </td>
+                <td className="num">{c.rapport ? compact(c.rapport.valeur) : '—'}</td>
+                <td>
+                  {c.repos !== null ? (
+                    <span className="texte-faible">fermé</span>
+                  ) : enRoute ? (
+                    <>
+                      <CompteARebours fin={c.rendezVous!} t={t} />{' '}
+                      <span className="texte-faible">
+                        {compact(c.valeurEnRoute)} ({c.enRoute})
+                      </span>
+                    </>
+                  ) : (
+                    <span className="texte-faible">expire {aHeure(etat.origineMs, c.expire)}</span>
+                  )}
+                </td>
+                <td className="num">
+                  {c.repos === null && !contreMoi && (c.membre || !engage) && (
+                    <button
+                      className="bouton"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        ouvrirAssaut(c.id);
+                      }}
+                    >
+                      {enRoute ? 'Rejoindre' : c.chef.statut === 'moi' ? 'Assaut' : c.maPromesse ? 'Ma promesse' : 'Promettre'}
+                    </button>
+                  )}
+                  {c.repos === null && c.membre && !enRoute && (
+                    <button
+                      className="bouton"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void commande({ action: 'retraitPromesse', coalition: c.id }, 'Promesse retirée');
+                      }}
+                    >
+                      Quitter
+                    </button>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </>
   );
 }

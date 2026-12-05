@@ -23,6 +23,7 @@ export const api = {
   commande: (c: Commande) => envoyer<ReponseCommande>('/api/commande', c),
   /** Avance rapide : la réponse arrive une fois le temps rattrapé (la progression passe par le flux). */
   avancer: (heures: number) => envoyer<ReponseCommande>('/api/avancer', { heures }),
+  pause: (actif: boolean) => envoyer<ReponseCommande>('/api/pause', { actif }),
 
   /** Signaux en temps réel ; le navigateur se reconnecte tout seul en cas de coupure. */
   flux(surSignal: (s: Signal) => void, surEtat: (connecte: boolean) => void): () => void {

@@ -1,6 +1,6 @@
 /** Bourse des bots : ventes des surplus, achats de ce qui manque, bonnes affaires, et intérêt de chaque ressource. */
 import { ECHANGEABLES, VALEUR, type IdEchangeable, type IdRessource, type Res } from '../contenu.ts';
-import { annulerOrdre, purgerBourse } from '../bourse.ts';
+import { annulerOrdre, offreDesAutres, purgerBourse } from '../bourse.ts';
 import { debitActuel, tresor } from '../economie.ts';
 import { JOUR } from '../temps.ts';
 import { IA } from './reglages.ts';
@@ -32,12 +32,10 @@ export function commercer(ctx: Ctx): void {
   // et le cristal, très demandé, n'en trouvait plus. L'ordre reste au carnet si aucun acheteur ne
   // le prend aussitôt : les acheteurs viennent alors le prendre à son prix, centré sur la référence.
   if (ventes >= IA.ventesMax) return;
-  const demandees = new Set<IdEchangeable>();
-  for (const o of m.bourse.ordres) if (o.sens === 'achat' && o.joueur !== j.id) demandees.add(o.ressource);
   let choix: { r: IdEchangeable; p: Planete; quantite: number; prix: number; valeur: number } | null = null;
   for (const r of ECHANGEABLES) {
     const echangee = (m.bourse.historique[r][0]?.t ?? -Infinity) > m.t - 2 * JOUR;
-    if ((!demandees.has(r) && !echangee) || ouverts.some((o) => o.ressource === r && o.sens === 'vente')) continue;
+    if ((!offreDesAutres(m, r, 'achat', j.id) && !echangee) || ouverts.some((o) => o.ressource === r && o.sens === 'vente')) continue;
     const p = meilleurePlanete(comptoirs, (q) => q.stock[r]);
     const rare = r === 'mana' || r === 'uranium';
     const rareInutile = rare && !ctx.rares.has(r);

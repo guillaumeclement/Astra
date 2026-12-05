@@ -34,7 +34,7 @@ import {
   type Sort,
 } from '@moteur';
 import { Cout, Onglets, Panneau, Progression, Vide } from '../composants.tsx';
-import { duree, facteur, nombre, nomUnite } from '../format.ts';
+import { duree, dureeUnitaire, facteur, nombre, nomUnite } from '../format.ts';
 import { ICONE_DEFENSE, ICONE_VAISSEAU, Icone } from '../icones.tsx';
 import { Vignette } from '../illustrations.tsx';
 import { stockA, useHorloge, useJeu } from '../jeu.tsx';
@@ -51,11 +51,27 @@ const SORTS: Record<Sort, string> = {
   martyre: 'Tué au combat : détruit une unité adverse au hasard (jamais une unité magique ni un léviathan).',
   deflagration: 'Chaque round : dégâts qui ignorent les boucliers, sur toutes les unités adverses (léviathan et mages compris). Seuls les dômes et l’égide les arrêtent.',
   egide: 'Chaque round : absorbe des dégâts visant son camp, comme un dôme, quelle que soit la taille des tirs.',
-  invocation: 'Attaque ×(1 + log₁₀ du nombre d’invocateurs) : ×2 à 10, ×4 à 1 000. Bonus +10 % par niveau de Maîtrise des arcanes.',
+  invocation: 'Attaque ×(1 + log₁₀ du nombre d’invocateurs) : ×2 à 10, ×4 à 1 000.',
+  illusion:
+    'Au début du combat : crée des leurres. Chacun prend un tir ou un sort, puis disparaît. Les défenses ne les visent pas. En position, ils grossissent les rapports d’espionnage adverses, sauf si la Divination de l’espion dépasse votre Maîtrise des arcanes.',
+  siphon: 'Après une victoire : envoie du butin sur la planète de départ, sans soute ni trajet. Reste à bord pendant le combat : jamais visé, perdu avec les soutes de la flotte.',
+};
+
+/** Ce que chaque niveau de Maîtrise des arcanes ajoute au sort (`MAGIE.puissance` par niveau, pour tous). */
+const ARCANES: Record<Sort, string> = {
+  envoutement: 'd’unités volées',
+  exorcisme: 'de mages bloqués',
+  kamikaze: 'd’unités détruites',
+  martyre: 'd’unités détruites',
+  deflagration: 'de dégâts magiques',
+  egide: 'de dégâts absorbés',
+  invocation: 'de bonus d’attaque',
+  illusion: 'de leurres',
+  siphon: 'de butin envoyé',
 };
 
 /** Sorts de combat : les exorcistes n’y font rien. */
-const SORTS_DE_COMBAT: ReadonlySet<Sort> = new Set<Sort>(['deflagration', 'egide', 'invocation']);
+const SORTS_DE_COMBAT: ReadonlySet<Sort> = new Set<Sort>(['deflagration', 'egide', 'invocation', 'illusion']);
 
 const ONGLETS: { id: Atelier; libelle: string }[] = [
   { id: 'chantierSpatial', libelle: 'Chantier' },
@@ -275,6 +291,18 @@ function CarteUnite(props: { id: IdUnite; def: DefUnite; possedes: number; stock
             <dd>{nombre(def.egide)}</dd>
           </div>
         )}
+        {def.leurres !== undefined && (
+          <div>
+            <dt>Leurres</dt>
+            <dd>{nombre(def.leurres)}</dd>
+          </div>
+        )}
+        {def.siphon !== undefined && (
+          <div>
+            <dt>Butin envoyé</dt>
+            <dd>{nombre(def.siphon)}</dd>
+          </div>
+        )}
         <div>
           <dt>Bouclier</dt>
           <dd>{nombre(def.bouclier)}</dd>
@@ -302,6 +330,17 @@ function CarteUnite(props: { id: IdUnite; def: DefUnite; possedes: number; stock
           </div>
         )}
       </dl>
+      {def.sort && (
+        <p className="tir-rapide">
+          <strong>Maîtrise des arcanes</strong> +{Math.round(MAGIE.puissance * 100)} % {ARCANES[def.sort]} par niveau
+        </p>
+      )}
+      {def.aura && (
+        <p className="tir-rapide">
+          <strong>Maîtrise des arcanes</strong> +{Math.round(MAGIE.gardeParNiveau * 100)} % de bouclier par niveau. Aura : au combat, sorts de son camp +{Math.round(MAGIE.auraParNiveau * 100)} % par niveau avec un
+          maître pour {MAGIE.lanceursParMaitre} lanceurs de sorts, en proportion s’il y en a moins.
+        </p>
+      )}
       {def.immuniseMagie && <p className="tir-rapide">Insensible à la magie.</p>}
       {def.tirRapide && (
         <p className="tir-rapide">
@@ -313,7 +352,7 @@ function CarteUnite(props: { id: IdUnite; def: DefUnite; possedes: number; stock
       )}
       <div className="carte-cout">
         <Cout cout={def.cout} stock={stock} />
-        <span className="duree">{duree(dureeU)} / unité</span>
+        <span className="duree">{dureeUnitaire(dureeU)} / unité</span>
       </div>
       {manque.length > 0 ? <p className="prerequis">Nécessite : {manque.join(', ')}</p> : <CommandeUnites id={id} nom={def.nom} cout={def.cout} stock={stock} />}
     </article>

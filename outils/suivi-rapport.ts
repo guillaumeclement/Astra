@@ -187,6 +187,14 @@ tableau(
   ],
 );
 
+tableau('Siphonneurs et illusionnistes (par jour, sauf effectifs)', ['butin envoyé', 'part du pillage', 'leurres touchés', 'siphonneurs', 'illusionnistes'], (r) => [
+  parJour(r, (x) => c(x, 'butinSiphonne')),
+  c(r, 'pillage') > 0 ? `${((100 * c(r, 'butinSiphonne')) / c(r, 'pillage')).toFixed(1)} %` : '—',
+  parJour(r, (x) => c(x, 'leurresTouches')),
+  r.magiciens.siphonneur ?? 0,
+  r.magiciens.illusionniste ?? 0,
+]);
+
 tableau(
   'Magie (par jour, sauf effectifs)',
   ['combats', 'envoûtées', 'valeur envoûtée', 'tuées kamikazes', 'sorts annulés', 'martyrs', 'maîtres', 'envoûteurs', 'exorcistes', 'kamikazes', 'techno-prêtres'],

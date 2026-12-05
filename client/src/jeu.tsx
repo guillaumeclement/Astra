@@ -22,6 +22,7 @@ export type Vue =
   | 'envoi'
   | 'portail'
   | 'interception'
+  | 'assaut'
   | 'simulateur'
   | 'bourse'
   | 'galaxie'
@@ -69,6 +70,9 @@ interface ContexteJeu {
   /** Flotte adverse visée par le formulaire d'interception. */
   proie: number | null;
   ouvrirInterception: (flotte: number) => void;
+  /** Coalition visée par le formulaire d'assaut (promesse, lancement, ralliement). */
+  assaut: number | null;
+  ouvrirAssaut: (coalition: number) => void;
   simulation: PresetSimulation | null;
   ouvrirSimulateur: (p: PresetSimulation) => void;
   /** Cible proposée au formulaire de corruption (depuis la galaxie). */
@@ -85,6 +89,8 @@ interface ContexteJeu {
   /** Avance rapide en cours : part du temps déjà rattrapée (0 à 1), sinon null. */
   avance: number | null;
   avancerTemps: (heures: number) => Promise<void>;
+  /** Met le jeu en pause, ou le relance. */
+  mettreEnPause: (actif: boolean) => Promise<void>;
   recharger: () => void;
   rechargerCarte: () => void;
   toasts: Toast[];
@@ -140,6 +146,7 @@ export function FournisseurJeu({ children }: { children: ReactNode }) {
   const [vue, setVue] = useState<Vue>('apercu');
   const [envoi, setEnvoi] = useState<PresetEnvoi | null>(null);
   const [proie, setProie] = useState<number | null>(null);
+  const [assaut, setAssaut] = useState<number | null>(null);
   const [simulation, setSimulation] = useState<PresetSimulation | null>(null);
   const [cibleCorruption, setCibleCorruption] = useState<Coord | null>(null);
   const [systeme, setSysteme] = useState<{ g: number; s: number } | null>(null);
@@ -211,7 +218,8 @@ export function FournisseurJeu({ children }: { children: ReactNode }) {
 
   const tJeu = useCallback(() => {
     const e = etatRef.current;
-    return e ? e.t + (performance.now() - recuA.current) / 1000 : 0;
+    // En pause, la date de jeu ne bouge plus.
+    return e ? (e.pause ? e.t : e.t + (performance.now() - recuA.current) / 1000) : 0;
   }, []);
 
   const commande = useCallback(
@@ -249,6 +257,19 @@ export function FournisseurJeu({ children }: { children: ReactNode }) {
       }
     },
     [notifier, recharger, rechargerCarte],
+  );
+
+  const mettreEnPause = useCallback(
+    async (actif: boolean) => {
+      try {
+        const r = await api.pause(actif);
+        if (r.ok) await recharger();
+        else notifier('erreur', `Impossible : ${r.raison}.`);
+      } catch {
+        notifier('erreur', 'Le serveur ne répond pas.');
+      }
+    },
+    [notifier, recharger],
   );
 
   // Index de la carte : qui occupe quelle position, et où sont les débris.
@@ -292,6 +313,11 @@ export function FournisseurJeu({ children }: { children: ReactNode }) {
         setProie(flotte);
         setVue('interception');
       },
+      assaut,
+      ouvrirAssaut: (coalition) => {
+        setAssaut(coalition);
+        setVue('assaut');
+      },
       simulation,
       ouvrirSimulateur: (p) => {
         setSimulation(p);
@@ -317,12 +343,13 @@ export function FournisseurJeu({ children }: { children: ReactNode }) {
       commande,
       avance,
       avancerTemps,
+      mettreEnPause,
       recharger: () => void recharger(),
       rechargerCarte,
       toasts,
       notifier,
     };
-  }, [etat, carte, connecte, tJeu, planeteId, vue, allerA, envoi, proie, simulation, cibleCorruption, systeme, galaxieAffichee, occupant, debrisEn, commande, avance, avancerTemps, recharger, rechargerCarte, toasts, notifier]);
+  }, [etat, carte, connecte, tJeu, planeteId, vue, allerA, envoi, proie, assaut, simulation, cibleCorruption, systeme, galaxieAffichee, occupant, debrisEn, commande, avance, avancerTemps, mettreEnPause, recharger, rechargerCarte, toasts, notifier]);
 
   if (!valeur) {
     return (

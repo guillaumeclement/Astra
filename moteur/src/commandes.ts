@@ -41,11 +41,13 @@ import {
   dureeBatiment,
   dureeMissile,
   dureeRecherche,
+  laboratoireDe,
   dureeUnite,
   encombrement,
   entrees,
   formeParMaitres,
   gisementRequis,
+  niveauMaxBatiment,
   mettreAJour,
   multiplier,
   nbUnites,
@@ -61,6 +63,7 @@ import {
   valeurSaut,
 } from './economie.ts';
 import { protegeDe } from './classement.ts';
+import { quitterAssaut } from './coalition.ts';
 import { dureeInfiltration, programmerPaie, quitterCible } from './espions.ts';
 import { consommation, distance, dureeVol, vitesseFlotte } from './galaxie.ts';
 import { sortie } from './flottes.ts';
@@ -114,8 +117,11 @@ export function construireBatiment(m: Monde, joueurId: number, planeteId: number
   if (!Object.hasOwn(BATIMENTS, id)) return echec('bâtiment inconnu');
   const def = BATIMENTS[id];
   if ((p.construction ? 1 : 0) + p.fileBatiments.length >= MAX_FILE_BATIMENTS) return echec(`file de construction pleine (${MAX_FILE_BATIMENTS})`);
-  if (!prerequisOk(m.joueurs[joueurId], { batiments: niveauxPrevus(p) }, def.prerequis)) return echec('prérequis manquants');
-  if (!gisementRequis(id, p)) return echec("il n'y a pas de gisement adapté sur cette planète");
+  const prevus = niveauxPrevus(p);
+  if (!prerequisOk(m.joueurs[joueurId], { batiments: prevus }, def.prerequis)) return echec('prérequis manquants');
+  // Le gisement compte la file : un puits peut suivre le forage qui le rend possible.
+  if (!gisementRequis(id, { gisements: p.gisements, batiments: prevus })) return echec("il n'y a pas de gisement adapté sur cette planète");
+  if (prevus[id] >= niveauMaxBatiment(id, p)) return echec('niveau maximal atteint');
   p.fileBatiments.push(id);
   demarrerSuivante(m, p); // démarre tout de suite si rien n'est en cours et que les ressources suffisent
   return OK;
@@ -143,7 +149,7 @@ export function demarrerSuivante(m: Monde, p: Planete): void {
   while (p.fileBatiments.length > 0) {
     const id = p.fileBatiments[0];
     const def = BATIMENTS[id];
-    if (!prerequisOk(j, p, def.prerequis)) {
+    if (!prerequisOk(j, p, def.prerequis) || !gisementRequis(id, p) || p.batiments[id] >= niveauMaxBatiment(id, p)) {
       p.fileBatiments.shift();
       continue;
     }
@@ -248,7 +254,7 @@ export function lancerRecherche(m: Monde, joueurId: number, planeteId: number, i
 
 function commencerRecherche(m: Monde, j: Joueur, p: Planete, id: IdRecherche, cout: Res): void {
   const niveau = j.recherches[id] + 1;
-  const fin = m.t + dureeRecherche(m, cout, p.batiments.laboratoire);
+  const fin = m.t + dureeRecherche(m, cout, laboratoireDe(m, j, p));
   j.recherche = { id, niveau, fin, planete: p.id };
   j.repriseRecherche = null; // une éventuelle tentative programmée devient caduque
   planifier(m, { t: fin, type: 'finRecherche', joueur: j.id });
@@ -575,9 +581,11 @@ export function rappelerFlotte(m: Monde, joueurId: number, flotteId: number): Re
   if (f.mission === 'frappe') return echec('un missile ne se rappelle pas');
   if (f.enRetour) return echec('la flotte est déjà sur le retour');
   f.enRetour = true;
-  f.retour = m.t + (m.t - f.depart);
+  // Une flotte qui patientait jusqu'à un rendez-vous (assaut) ne met pas plus que son vol à rentrer.
+  f.retour = m.t + Math.min(m.t - f.depart, f.trajet ?? Infinity);
   // L'événement d'arrivée devient caduc : il sera ignoré.
   planifier(m, { t: f.retour, type: 'retourFlotte', flotte: f.id });
+  if (f.coalition !== undefined) quitterAssaut(m, f);
   return OK;
 }
 

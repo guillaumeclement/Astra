@@ -8,7 +8,7 @@
  * place) brise l'occupation. L'occupant peut la renforcer par un stationnement. Au terme, la colonie change
  * de propriétaire. Les combats sont dans flottes.ts ; ici, les règles et les changements d'état.
  */
-import { BATIMENTS, CAPTURE, IDS_BATIMENTS, RECHERCHES, VAISSEAUX } from './contenu.ts';
+import { BATIMENTS, CAPTURE, FORAGES, IDS_BATIMENTS, RECHERCHES, VAISSEAUX, type IdBatiment } from './contenu.ts';
 import { demarrerRechercheSuivante } from './commandes.ts';
 import { ajouterUnites, coutNiveau, crediter, entrees, mettreAJour, nbUnites, recalculer, sommeCouts, total, tresor, valeur } from './economie.ts';
 import { noterPertes } from './bots/cycle.ts';
@@ -120,11 +120,16 @@ export function conclureOccupation(m: Monde, p: Planete): void {
   envoyerMessage(m, vaincu, { type: 'info', titre: 'Colonie perdue', texte: `${occupant.nom} a pris ${lieu}. Vos unités sur place sont rentrées sur votre planète mère.` });
 }
 
+/** Bâtiments qu'une colonie capturée garde entiers. */
+const GARDES: ReadonlySet<IdBatiment> = new Set(Object.values(FORAGES));
+
 /**
  * La planète change de propriétaire. Le vaincu garde ses unités, ses agents et ses crédits (ils rentrent sur
  * sa planète mère), ses flottes et ses réseaux partis de là y reviendront ; ses files, sa recherche en cours
  * dans ce laboratoire (remboursée) et ses ordres de bourse sont annulés. Le vainqueur reçoit la planète avec
  * son stock et ses défenses, chaque bâtiment diminué de `CAPTURE.niveauxPerdus` niveaux ; sa garnison s'y installe.
+ * Le forage reste : il n'a qu'un niveau, et sans lui le gisement et son puits ne vaudraient plus rien.
+ * L'enrichissement perd ses niveaux comme les autres.
  */
 function transferer(m: Monde, p: Planete, vainqueur: Joueur): void {
   const vaincu = m.joueurs[p.proprietaire];
@@ -167,7 +172,7 @@ function transferer(m: Monde, p: Planete, vainqueur: Joueur): void {
   // Ce qui disparaît : réseaux installés, rapports des autres, files, missiles.
   evacuerReseaux(m, p);
   for (const autre of m.joueurs) autre.rapports.delete(p.id);
-  for (const id of IDS_BATIMENTS) p.batiments[id] = Math.max(0, p.batiments[id] - CAPTURE.niveauxPerdus);
+  for (const id of IDS_BATIMENTS) if (!GARDES.has(id)) p.batiments[id] = Math.max(0, p.batiments[id] - CAPTURE.niveauxPerdus);
   const garnison = p.garnison;
   Object.assign(p, {
     proprietaire: vainqueur.id,

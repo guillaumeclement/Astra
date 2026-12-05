@@ -1,5 +1,5 @@
 // Partie suivie dans le temps : fait tourner un univers comme moteur/src/headless.ts et relève, tous les `pas` jours,
-// la population, les profils, l'énergie, l'économie, la bourse, les missiles, la magie et l'espionnage.
+// la population, les profils, l'énergie, l'économie, la bourse, les missiles, la magie, l'espionnage et les reliques.
 // Les relevés ne touchent pas à la partie (stocks calculés sans mise à jour) : la partie est la même que sans suivi.
 // Ils sont réécrits dans <sortie>/suivi.json à chaque pas, si bien qu'une partie interrompue garde les siens ;
 // la sauvegarde finale va dans <sortie>/partie.json. Rapport : node outils/suivi-rapport.ts <sortie>/suivi.json
@@ -167,11 +167,28 @@ function releve(m: Monde, calculS: number) {
   let missilesEnVol = 0;
   for (const f of m.flottes.values()) for (const n of Object.values(f.missiles ?? {})) missilesEnVol += n ?? 0;
   const magiciens = {} as Record<string, number>;
-  for (const id of ['maitreMagicien', 'envouteur', 'exorciste', 'kamikaze', 'technoPretre', 'mageOffensif', 'mageDefensif', 'invocateur'] as const) {
+  for (const id of ['maitreMagicien', 'envouteur', 'exorciste', 'kamikaze', 'technoPretre', 'mageOffensif', 'mageDefensif', 'invocateur', 'siphonneur', 'illusionniste'] as const) {
     magiciens[id] = somme(planetes.map((p) => (p.vaisseaux[id] ?? 0) + (p.abri[id] ?? 0)));
   }
   const agents = {} as Record<string, number>;
   for (const id of ['hacker', 'espion', 'contreEspion'] as const) agents[id] = somme(planetes.map((p) => p.agents[id] ?? 0));
+
+  // Reliques : qui les détient (profil, rang, points) et depuis combien de jours ; appels de coalition ouverts.
+  const rangs = new Map(classement(m).map((l, i) => [l.joueur.id, i + 1]));
+  const reliques = RESSOURCES.map((r) => {
+    const id = m.reliques[r];
+    if (id === null) return { ressource: r, joueur: null };
+    const j = m.joueurs[m.planetes[id].proprietaire];
+    return {
+      ressource: r,
+      joueur: j.id,
+      profil: j.bot?.profil ?? 'humain',
+      inactif: j.bot?.inactif ?? false,
+      rang: rangs.get(j.id) ?? 0,
+      points: points.get(j.id) ?? 0,
+      depuisJours: (m.t - m.reliquesDepuis[r]) / JOUR,
+    };
+  });
 
   const finis = planetes.every((p) => RESSOURCES.every((r) => Number.isFinite(stocks.get(p.id)![r])));
   const { echanges, ...compteurs } = m.stats;
@@ -201,6 +218,8 @@ function releve(m: Monde, calculS: number) {
     magiciens,
     agents,
     reseaux: m.reseaux.size,
+    reliques,
+    coalitions: m.coalitions.filter((c) => c.repos === null).length,
     compteurs: compteurs as Omit<Stats, 'echanges'>,
     valeursFinies: finis,
   };

@@ -327,10 +327,38 @@ test('un transport livre sa cargaison, puis la flotte rentre', () => {
   avancerJusqua(m, f.arrivee);
   mettreAJour(q, m.t);
   assert.ok(q.stock.metal >= 6000);
+  // Un message dit ce qui a été livré ; le retour à vide n'en envoie pas.
+  const [livraison] = j.messages;
+  assert.ok(livraison.type === 'depot' && livraison.motif === 'transport' && livraison.planete === 'Colonie');
+  assert.deepEqual(livraison.type === 'depot' && livraison.ressources, res(6000, 2000));
   avancerJusqua(m, f.retour);
   assert.equal(p.vaisseaux.navette, 2);
   assert.equal(m.flottes.size, 0);
   assert.equal(j.flottesEnVol, 0);
+  assert.equal(j.messages.length, 1);
+});
+
+test('un stationnement et un retour d’attaque sans butin annoncent ce qu’ils déposent', () => {
+  const m = mondeVide();
+  const j = m.joueurs[0];
+  const p = m.planetes[0];
+  const q = creerPlanete(m, j, emplacementLibre(m, m.rng)!, 'Colonie');
+  p.vaisseaux = { navette: 2, chasseur: 50 };
+  p.stock = res(10000, 5000, 1e5);
+  j.recherches.informatique = 1;
+  const s = m.flottes.get(idFlotte(envoyerFlotte(m, 0, p.id, q.coord, 'stationnement', { navette: 2 }, res(3000, 0, 500))))!;
+  avancerJusqua(m, s.arrivee);
+  const [depot] = j.messages;
+  assert.ok(depot.type === 'depot' && depot.motif === 'stationnement' && depot.planete === 'Colonie');
+  assert.deepEqual(depot.type === 'depot' && depot.ressources, res(3000, 0, 500));
+  // Une attaque qui ne rapporte rien : le retour de la flotte est annoncé quand même.
+  const pb = installerPlanetePrincipale(m, cible(m))!;
+  pb.stock = res();
+  const a = m.flottes.get(idFlotte(envoyerFlotte(m, 0, p.id, pb.coord, 'attaque', { chasseur: 50 })))!;
+  avancerJusqua(m, a.arrivee);
+  avancerJusqua(m, a.retour);
+  const [retour] = j.messages;
+  assert.ok(retour.type === 'depot' && retour.motif === 'retour' && retour.mission === 'attaque' && retour.planete === p.nom);
 });
 
 test('abandonner une planète la fait disparaître, avec ses points ; jamais la dernière, ni une planète où quelque chose est attaché', () => {
@@ -412,8 +440,13 @@ test('une attaque victorieuse pille la cible et laisse un champ de débris', () 
   assert.ok(total(f.cargaison) > 80000);
   assert.equal(m.debris.size, 1);
   const metalAvant = pa.stock.metal;
+  const butin = { ...f.cargaison };
   avancerJusqua(m, f.retour);
   assert.ok(pa.stock.metal > metalAvant + 40000);
+  // Le retour de la flotte annonce le butin déposé.
+  const [retour] = m.joueurs[0].messages;
+  assert.ok(retour.type === 'depot' && retour.motif === 'retour' && retour.mission === 'attaque' && retour.planete === pa.nom);
+  assert.deepEqual(retour.type === 'depot' && retour.ressources, butin);
 });
 
 test('un champ de débris garde toutes les ressources des unités détruites, sauf les crédits, et le recyclage les ramasse toutes', () => {

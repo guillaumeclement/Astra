@@ -85,7 +85,11 @@ export type IdBatiment =
   | 'generateurBouclier'
   | 'domeBouclier'
   | 'portail'
-  | 'laboratoire';
+  | 'laboratoire'
+  | 'terraformeur'
+  | 'forageMana'
+  | 'forageUranium'
+  | 'enrichissement';
 
 export type IdRecherche =
   | 'energie'
@@ -101,7 +105,11 @@ export type IdRecherche =
   | 'divination'
   | 'entrainementMystique'
   | 'fissionControlee'
-  | 'ogives';
+  | 'ogives'
+  | 'reseauLaboratoires'
+  | 'cryptographie'
+  | 'postcombustion'
+  | 'fortification';
 
 /**
  * Unités mobiles : vaisseaux, mais aussi troupes au sol et unités magiques.
@@ -116,6 +124,7 @@ export type IdVaisseau =
   | 'intercepteur'
   | 'croiseur'
   | 'cuirasse'
+  | 'cuirasseNucleaire'
   | 'lancier'
   | 'pilonneur'
   | 'leviathan'
@@ -133,7 +142,9 @@ export type IdVaisseau =
   | 'technoPretre'
   | 'mageOffensif'
   | 'mageDefensif'
-  | 'invocateur';
+  | 'invocateur'
+  | 'siphonneur'
+  | 'illusionniste';
 
 export type IdDefense = 'tourelle' | 'laser' | 'canonLourd' | 'plasma';
 
@@ -181,13 +192,26 @@ export type Atelier = 'chantierSpatial' | 'caserne' | 'tourArcanes' | 'centreEsp
  * - invocation : l'attaque de chaque invocateur est multipliée par
  *   1 + `invocation` × log10(nombre d'invocateurs du camp), calculé à chaque
  *   round sur les vivants.
+ * Hors des sorts lancés sur l'adversaire (les exorcistes n'y font rien, aucun tirage) :
+ * - illusion : après les sorts d'avant combat, chaque illusionniste crée
+ *   `leurres` leurres dans son camp. Un leurre compte comme une unité pour la
+ *   répartition des tirs et des déflagrations, et disparaît au premier qu'il
+ *   reçoit, quelle que soit sa taille. Il ne tire pas, ne laisse pas de débris,
+ *   et aucun sort ne le vise. Les défenses ne le visent pas non plus. Un camp
+ *   qui n'a plus que des leurres a perdu.
+ *   Hors combat, les leurres des illusionnistes en position faussent les
+ *   rapports d'espionnage (voir `rapportEspionnage` dans flottes.ts) ;
+ * - siphon : après une victoire sur une planète, chaque siphonneur survivant
+ *   envoie `siphon` de butin directement sur la planète de départ, sans soute
+ *   (voir `piller` dans flottes.ts).
  * La Maîtrise des arcanes joue pour la déflagration le rôle de l'Armement
  * (avec l'Entraînement mystique, comme toute unité au sol), renforce l'égide
  * comme les Boucliers le bouclier, et grossit le bonus de l'invocation :
  * +`MAGIE.puissance` par niveau. L'attaque de base de l'invocateur suit
- * l'Armement, comme celle de l'infanterie.
+ * l'Armement, comme celle de l'infanterie. Elle multiplie de même le nombre de
+ * leurres de l'illusionniste et le butin du siphonneur.
  */
-export type Sort = 'exorcisme' | 'envoutement' | 'kamikaze' | 'martyre' | 'deflagration' | 'egide' | 'invocation';
+export type Sort = 'exorcisme' | 'envoutement' | 'kamikaze' | 'martyre' | 'deflagration' | 'egide' | 'invocation' | 'illusion' | 'siphon';
 
 /** Sorts qui tirent leurs effets au hasard : un combat qui en a se simule plusieurs fois. */
 export const SORTS_ALEATOIRES: ReadonlySet<Sort> = new Set<Sort>(['exorcisme', 'envoutement', 'kamikaze', 'martyre']);
@@ -220,6 +244,12 @@ export interface DefUnite {
   egide?: number;
   /** Invocation : gain d'attaque par décade d'invocateurs (voir `Sort`). */
   invocation?: number;
+  /** Illusion : leurres créés par illusionniste au début du combat (voir `Sort`). */
+  leurres?: number;
+  /** Siphon : butin que chaque siphonneur envoie sur la planète de départ, sans soute (voir `Sort`). */
+  siphon?: number;
+  /** Maître : sa garde arcanique grossit son bouclier, et son aura les sorts de son camp (voir MAGIE). */
+  aura?: boolean;
 }
 
 export interface DefVaisseau extends DefUnite {
@@ -336,6 +366,53 @@ export const BATIMENTS: Record<IdBatiment, DefNiveau> = {
     prerequis: { batiments: { chantierSpatial: 6 }, recherches: { propulsion: 7, energie: 6 } },
   },
   laboratoire: { nom: 'Laboratoire', coutBase: res(220, 420, 180), facteur: 2, prerequis: {} },
+
+  // ── Aménagement de la planète (3 décembre 2026 ; voir TERRAFORMATION et GISEMENTS) ──
+  // Chaque niveau relève tous les rendements de la planète. Il se paie surtout en métal et en uranium, et double
+  // à chaque niveau : le premier vaut une mine de métal de niveau 32, et ne s'amortit que sur une planète développée
+  // (une planète médiane du jour 360 produit 12,6 M par jour : 32 jours pour le premier niveau, 64 pour le deuxième).
+  // Ni le terraformeur ni les forages ne coûtent de crédits (choix du joueur, 4 décembre 2026) : payés d'abord pour
+  // moitié en crédits, ces bâtiments vidaient le trésor des bots, qui ne formaient plus de flotte, quand le métal
+  // s'entassait. La part de crédits est passée en métal, à valeur égale.
+  terraformeur: {
+    nom: 'Terraformeur',
+    coutBase: res(11_000_000, 2_000_000, 0, { uranium: 1_000_000 }),
+    facteur: 2,
+    // Fabrique moléculaire 2 (choix du joueur, 4 décembre 2026 ; d'abord usine robotisée 10).
+    prerequis: { batiments: { fabriqueMoleculaire: 2 }, recherches: { energie: 8 } },
+  },
+  // Forage profond : crée un gisement de richesse `GISEMENTS.richesseForee` là où l'emplacement n'en a pas. Un seul
+  // niveau (choix du joueur, 4 décembre 2026) : la suite passe par l'enrichissement. Sans mana ni uranium
+  // dans son coût (celui qui fore n'en a pas). La recherche Prospection, qui l'ouvrait, a été retirée le même
+  // jour : il ne demande plus que l'Énergie. Une colonie capturée garde son forage (voir occupation.ts).
+  forageMana: {
+    nom: 'Forage de mana',
+    coutBase: res(5_500_000, 2_000_000, 500_000),
+    facteur: 3,
+    prerequis: { recherches: { energie: 8 } },
+  },
+  forageUranium: {
+    nom: "Forage d'uranium",
+    coutBase: res(3_600_000, 1_000_000, 300_000),
+    facteur: 3,
+    prerequis: { recherches: { energie: 8 } },
+  },
+  // Enrichissement : un seul bâtiment pour toutes les ressources sauf les crédits (choix du joueur, 4 décembre
+  // 2026 ; il y en avait d'abord un par ressource rare, +0,25 par niveau, triplé à chaque fois). Chaque niveau
+  // ajoute `ENRICHISSEMENT.parNiveau` à chaque richesse et coûte le double du précédent. Son coût est celui
+  // que le joueur a fixé le 4 décembre 2026 : métal, cristal, hydrogène, 10 M de nourriture et 1 M de mana.
+  // Il a d'abord compris 1 M d'uranium et 2 M de crédits, retirés le même jour (les crédits passés en métal à
+  // valeur égale) : un bot paisible met de côté presque tout le coût de son prochain bâtiment, et ses unités,
+  // qui coûtent toutes des crédits, n'en avaient plus (marchands et mineurs y perdaient 40 à 60 % de leur
+  // flotte). Le mana, retiré lui aussi un moment, est revenu : sans ce débouché, son prix tombait au plancher.
+  // Le premier vaut 47 M : sur une planète aux mines 33, il s'amortit en 35 jours, les suivants en 70, 139, 278.
+  enrichissement: {
+    nom: 'Enrichissement',
+    coutBase: res(17_000_000, 4_000_000, 2_000_000, { nourriture: 10_000_000, mana: 1_000_000 }),
+    facteur: 2,
+    // Il vient après le terraformeur (choix du joueur, 4 décembre 2026 ; d'abord usine robotisée 10).
+    prerequis: { batiments: { terraformeur: 1 }, recherches: { energie: 8 } },
+  },
 };
 
 // ── Recherches ──────────────────────────────────────────────────────────────
@@ -435,7 +512,56 @@ export const RECHERCHES: Record<IdRecherche, DefNiveau> = {
     facteur: 2,
     prerequis: { batiments: { laboratoire: 6 }, recherches: { fissionControlee: 1, armement: 4 } },
   },
+
+  // ── Technologies du 3 décembre 2026 (voir TECHNOS) ──
+  // Chaque niveau ajoute au laboratoire qui mène la recherche le niveau d'un autre laboratoire du joueur.
+  reseauLaboratoires: {
+    nom: 'Réseau de laboratoires',
+    coutBase: res(3000, 6000, 2000, { credits: 3000 }),
+    facteur: 2,
+    prerequis: { batiments: { laboratoire: 6 }, recherches: { informatique: 6 } },
+  },
+  // Force des hackers, en attaque comme en défense : elle se paie surtout en crédits.
+  cryptographie: {
+    nom: 'Cryptographie',
+    coutBase: res(0, 1500, 0, { credits: 2500 }),
+    facteur: 2,
+    prerequis: { batiments: { laboratoire: 4 }, recherches: { informatique: 4, espionnage: 3 } },
+  },
+  // Vitesse des vaisseaux lents : elle se paie surtout en hydrogène (qui ne compte pas dans la durée).
+  postcombustion: {
+    nom: 'Postcombustion',
+    coutBase: res(600, 0, 4000, { credits: 600 }),
+    facteur: 2,
+    prerequis: { batiments: { laboratoire: 5 }, recherches: { propulsion: 5 } },
+  },
+  // Part des défenses détruites remise en état après un combat.
+  fortification: {
+    nom: 'Fortification',
+    coutBase: res(2000, 1000, 0, { credits: 800 }),
+    facteur: 2,
+    prerequis: { batiments: { laboratoire: 4 }, recherches: { blindage: 3 } },
+  },
 };
+
+/**
+ * Réglages des technologies du 3 décembre 2026 :
+ * - Réseau de laboratoires : chaque niveau ajoute au laboratoire qui mène une recherche le niveau d'un
+ *   autre laboratoire du joueur, les plus hauts d'abord (voir `laboratoireEffectif`) ;
+ * - Cryptographie : chaque niveau donne `bonusCryptographie` de force aux hackers, en attaque comme en
+ *   défense ; au piratage, ce sont les forces qui se comparent (voir `forceHackers`) ;
+ * - Postcombustion : chaque niveau donne `bonusPostcombustion` de vitesse aux vaisseaux lents, ceux dont
+ *   la vitesse de base est sous `vitesseLente` (voir `vitesseFlotte`) ;
+ * - Fortification : chaque niveau ajoute `bonusFortification` à la part des défenses détruites remise en
+ *   état après un combat (`REGLES.reconstructionDefenses`), jusqu'à `reconstructionMax`.
+ */
+export const TECHNOS = {
+  bonusCryptographie: 0.05,
+  bonusPostcombustion: 0.05,
+  vitesseLente: 11_000,
+  bonusFortification: 0.02,
+  reconstructionMax: 0.9,
+} as const;
 
 /**
  * Usages de l'uranium hors coûts :
@@ -459,7 +585,16 @@ export const URANIUM = {
  * - Maîtrise des arcanes : chaque sort du joueur porte sur `1 + puissance ×
  *   niveau` cibles en moyenne (envoûtements, kamikazes, exorcismes) ; les
  *   sorts de combat gagnent autant (dégâts de la déflagration, bouclier de
- *   l'égide, bonus de l'invocation) ;
+ *   l'égide, bonus de l'invocation), comme les leurres de l'illusionniste et
+ *   le butin du siphonneur ;
+ *   elle renforce aussi les maîtres magiciens, qui n'ont pas de sort :
+ *   - garde arcanique : +`gardeParNiveau` de bouclier par niveau ;
+ *   - aura : au combat, les sorts de leur camp gagnent `auraParNiveau` par
+ *     niveau quand il y a un maître pour `lanceursParMaitre` lanceurs de
+ *     sorts, et la part correspondante s'il y en a moins. Elle se mesure
+ *     au début du combat, sur les unités engagées (un maître à l'abri ou
+ *     resté à la tour n'y est pas), et vaut pour tout le combat. Le butin
+ *     des siphonneurs, pris après la victoire, n'en profite pas ;
  * - Divination : `detailParNiveau` de détail en plus dans ses rapports
  *   d'espionnage ; à partir de `niveauFlottesHostiles`, la composition des
  *   flottes ennemies en approche est connue ;
@@ -479,6 +614,9 @@ export const MAGIE = {
   niveauFlottesHostiles: 3,
   formationParMaitre: 1,
   formationSansMaitre: 0.25,
+  gardeParNiveau: 0.1,
+  auraParNiveau: 0.03,
+  lanceursParMaitre: 10,
 } as const;
 
 // ── Unités mobiles ──────────────────────────────────────────────────────────
@@ -595,6 +733,20 @@ export const VAISSEAUX: Record<IdVaisseau, DefVaisseau> = {
     prerequis: { batiments: { chantierSpatial: 7 }, recherches: { propulsion: 8, bouclier: 4 } },
     tirRapide: { ...SONDES, fregate: 3, intercepteur: 3 },
   },
+  // Vaisseau de ligne lourd, entre le cuirassé et le léviathan (4 décembre 2026, choix du joueur : un débouché
+  // pour l'uranium côté flottes). Il vaut treize cuirassés ; son bouclier arrête les tirs des unités légères.
+  cuirasseNucleaire: {
+    nom: 'Cuirassé nucléaire',
+    cout: res(400_000, 120_000, 0, { credits: 80_000, uranium: 40_000 }),
+    coque: 75_000,
+    attaque: 11_000,
+    bouclier: 3_000,
+    vitesse: 6000,
+    cargo: 15_000,
+    conso: 4000,
+    prerequis: { batiments: { chantierSpatial: 10 }, recherches: { propulsion: 10, armement: 8, bouclier: 8, fissionControlee: 3 } },
+    tirRapide: { ...SONDES, fregate: 4, intercepteur: 4, croiseur: 2 },
+  },
   lancier: {
     nom: 'Lancier',
     cout: res(32000, 25000, 12000, { credits: 16000, uranium: 2500 }),
@@ -605,7 +757,7 @@ export const VAISSEAUX: Record<IdVaisseau, DefVaisseau> = {
     cargo: 1200,
     conso: 600,
     prerequis: { batiments: { chantierSpatial: 8 }, recherches: { propulsion: 9, armement: 6, bouclier: 6 } },
-    tirRapide: { ...SONDES, croiseur: 3, cuirasse: 4, leviathan: 2 },
+    tirRapide: { ...SONDES, croiseur: 3, cuirasse: 4, cuirasseNucleaire: 3, leviathan: 2 },
   },
   pilonneur: {
     nom: 'Pilonneur',
@@ -642,6 +794,7 @@ export const VAISSEAUX: Record<IdVaisseau, DefVaisseau> = {
       intercepteur: 20,
       croiseur: 12,
       cuirasse: 8,
+      cuirasseNucleaire: 3,
       pilonneur: 8,
       lancier: 4,
       tourelle: 50,
@@ -762,6 +915,7 @@ export const VAISSEAUX: Record<IdVaisseau, DefVaisseau> = {
     encombrement: 8,
     atelier: 'tourArcanes',
     immuniseMagie: true,
+    aura: true,
     prerequis: { batiments: { tourArcanes: 1 } },
   },
   envouteur: {
@@ -867,6 +1021,49 @@ export const VAISSEAUX: Record<IdVaisseau, DefVaisseau> = {
     sort: 'invocation',
     prerequis: { batiments: { tourArcanes: 4 }, recherches: { arcanes: 4 } },
   },
+  // Siphonneur (3 décembre 2026) : il ne combat pas. Après une victoire, chaque siphonneur encore en vie envoie
+  // `siphon` de butin sur la planète de départ, sans soute ni trajet : ce butin ne peut pas être perdu au retour.
+  // À valeur égale et sans recherche, il emporte la moitié de ce qu'emporte un cargo lourd (0,79 contre 1,6 par
+  // crédit), autant au niveau 10 de la Maîtrise des arcanes ; il lui faut un vaisseau pour voyager.
+  // Dans une flotte, il reste à bord (choix du joueur, 4 décembre 2026 ; voir combat.ts) : rien ne le vise, et il
+  // en reste la part des soutes que la flotte a gardées. Avant, visé comme un fantassin (bouclier 2, coque 60),
+  // il mourait avant d'avoir siphonné : les tirs se répartissent par tête, et il faut 15 siphonneurs pour le butin
+  // d'un cargo lourd. Aucun ne survivait à un raid sur une défense, même à six contre un en valeur.
+  // Son bouclier et sa coque ne servent plus qu'en position sur une planète : 10 et 150, la solidité par crédit
+  // d'un chasseur. Au-delà, il ferait un rempart meilleur marché que des chasseurs.
+  siphonneur: {
+    nom: 'Siphonneur',
+    cout: cout({ nourriture: 450, credits: 250, mana: 150 }),
+    attaque: 0,
+    siphon: 1500,
+    bouclier: 10,
+    coque: 150,
+    ...AU_SOL,
+    encombrement: 5,
+    atelier: 'tourArcanes',
+    sort: 'siphon',
+    prerequis: { batiments: { tourArcanes: 2 } },
+  },
+  // Illusionniste (3 décembre 2026) : son leurre prend un tir, gros ou petit. Calibré par des combats à valeur
+  // égale, sans recherche (`node outils/mages.ts`). Avec 10 à 20 % de sa valeur en illusionnistes, une flotte de
+  // ligne gagne 0 à 20 % de force contre des croiseurs ou des cuirassés, 40 à 100 % contre des lanciers (peu de
+  // tirs, très gros), et en perd 1 à 14 % contre des chasseurs (beaucoup de petits tirs). Des défenses doublées
+  // d'illusionnistes demandent 1,6 à 2 fois leur valeur en pilonneurs au lieu de 1,2 (croiseurs : 1,9 au lieu de
+  // 1,86). À 4 leurres, les mêmes flottes devenaient 1,3 à 2,8 fois plus fortes. Les défenses ne visent pas les
+  // leurres : contre elles, l'illusionniste ne vaut que du fourrage.
+  illusionniste: {
+    nom: 'Illusionniste',
+    cout: cout({ nourriture: 600, credits: 400, mana: 300 }),
+    attaque: 0,
+    leurres: 1,
+    bouclier: 5,
+    coque: 80,
+    ...AU_SOL,
+    encombrement: 5,
+    atelier: 'tourArcanes',
+    sort: 'illusion',
+    prerequis: { batiments: { tourArcanes: 3 }, recherches: { arcanes: 2 } },
+  },
 };
 
 // ── Défenses ────────────────────────────────────────────────────────────────
@@ -905,7 +1102,7 @@ export const DEFENSES: Record<IdDefense, DefUnite> = {
     bouclier: 320,
     prerequis: { batiments: { chantierSpatial: 8 }, recherches: { energie: 8, armement: 7 } },
     // Contre l'infanterie et les spécialistes aussi : sans cela, ils la perçaient à ×0,76 et ×0,98 de sa valeur.
-    tirRapide: { croiseur: 2, cuirasse: 2, infanterie: 3, technoPretre: 3, invocateur: 3, specialiste: 2 },
+    tirRapide: { croiseur: 2, cuirasse: 2, cuirasseNucleaire: 2, infanterie: 3, technoPretre: 3, invocateur: 3, specialiste: 2 },
   },
 };
 
@@ -1082,6 +1279,23 @@ export const DOME = {
 export const INTERCEPTION = { avance: 1 } as const;
 
 /**
+ * Coalition (voir coalition.ts) : plusieurs joueurs attaquent ensemble une planète qui porte une relique.
+ * - Un appel, public, vise une planète à relique ; chacun peut y promettre une flotte. Sans assaut, il se
+ *   ferme au bout de `duree`.
+ * - Le chef lance l'assaut : il fixe le rendez-vous, de `delaiMin` à `delaiMax` plus tard. Une flotte qui
+ *   s'y joint part aussitôt et arrive à l'heure dite ; il faut pouvoir y être à pleine vitesse.
+ *   `flottesMax` flottes au plus.
+ * - Au rendez-vous, un seul combat : toutes les flottes dans le même camp, chacune avec les recherches de
+ *   son joueur. Butin selon les soutes, piratage selon les hackers, reliques réparties une par membre dans
+ *   l'ordre de la valeur engagée.
+ * - Repoussé, l'assaut laisse l'appel ouvert s'il a détruit au moins `entame` de la valeur en position
+ *   (défenses remises en état déduites) ; sinon l'appel se ferme, et aucun autre ne s'ouvre sur cette
+ *   planète avant `repos`.
+ * Durées en secondes réelles (non divisées par la vitesse : le temps de se réunir).
+ */
+export const COALITION = { duree: 15 * 86_400, delaiMin: 3600, delaiMax: 24 * 3600, flottesMax: 30, entame: 0.3, repos: 5 * 86_400 } as const;
+
+/**
  * Capture d'une colonie (voir occupation.ts). Une invasion est une attaque : si elle gagne et que les troupes
  * au sol qui restent valent au moins `partForce` de la valeur des bâtiments, elles débarquent. L'occupation
  * dure `duree` secondes réelles (non divisées par la vitesse : le temps de réagir). Quiconque bat la garnison
@@ -1161,14 +1375,36 @@ export const IDS_PRODUCTEURS = Object.keys(PRODUCTEURS) as IdProducteur[];
 /**
  * Gisements rares : l'uranium se trouve surtout près de l'étoile, le mana aux
  * confins. Chance par tranche de positions ; richesse tirée entre min et max.
- * Les planètes mères n'en ont jamais : il faut coloniser ou commercer.
+ * Les planètes mères n'en ont jamais : il faut coloniser, commercer ou forer.
+ *
+ * Deux bâtiments changent la richesse d'une planète (voir `richesse` dans economie.ts) :
+ * - le forage profond, là où l'emplacement n'a pas de gisement : un seul niveau, un gisement de `richesseForee` ;
+ * - l'enrichissement, qui ajoute `ENRICHISSEMENT.parNiveau` à la richesse de chaque ressource, gisements compris.
  */
 export const GISEMENTS = {
   uranium: { chances: [0.3, 0.08, 0.03] as const, positions: [5, 10] as const },
   mana: { chances: [0.03, 0.08, 0.3] as const, positions: [5, 10] as const },
   richesseMin: 0.5,
   richesseMax: 2,
+  richesseForee: 0.25,
 } as const;
+
+/** Le forage qui crée le gisement de chaque ressource rare. */
+export const FORAGES = { mana: 'forageMana', uranium: 'forageUranium' } as const satisfies Record<'mana' | 'uranium', IdBatiment>;
+
+/**
+ * Enrichissement : chaque niveau ajoute `parNiveau` à la richesse de la planète pour chaque ressource, sauf
+ * les crédits : 1 pour le métal et le cristal, le facteur de température pour l'hydrogène et la nourriture,
+ * le gisement (naturel ou foré) pour le mana et l'uranium. Sans gisement, il n'y a rien à enrichir.
+ *
+ * Deux leviers (choix du joueur, 4 décembre 2026) : l'enrichissement ajoute à la richesse, le terraformeur
+ * multiplie le rendement. Ils se multiplient l'un l'autre, et l'enrichissement pèse d'autant plus que la
+ * richesse de départ est faible (+40 % sur un gisement foré, +10 % sur le métal).
+ */
+export const ENRICHISSEMENT = { parNiveau: 0.1 } as const;
+
+/** Terraformeur : chaque niveau ajoute `bonusParNiveau` à tous les rendements de la planète (toutes les ressources). */
+export const TERRAFORMATION = { bonusParNiveau: 0.05 } as const;
 
 // ── Reliques ────────────────────────────────────────────────────────────────
 
@@ -1210,6 +1446,8 @@ export const REGLES = {
   stockColonie: res(5000, 5000),
   /** Bonus par niveau d'armement / bouclier / blindage / propulsion. */
   bonusParNiveauTech: 0.1,
+  /** Flottes en vol à la fois sans aucune recherche (1 avant le 2 décembre 2026) ; chaque niveau d'Informatique en ajoute une. */
+  flottesDeBase: 5,
   /** Part de chaque ressource pillable emportée par un attaquant vainqueur (crédits exclus). */
   tauxPillage: 0.5,
   /** Part des crédits de la cible virée par des hackers plus nombreux (voir AGENTS.hacker). */
@@ -1250,6 +1488,12 @@ export const REGLES = {
   // Relevé avec l'ajout des crédits au coût des recherches, pour garder des durées comparables.
   diviseurRecherche: 1500,
   diviseurUnite: 3000,
+  /**
+   * Durée minimale d'une unité, en secondes. Une seconde jusqu'au 4 décembre 2026 ; un millième depuis, à la
+   * demande du joueur : autant dire plus de plancher (il n'en reste que de quoi ne jamais diviser par zéro).
+   * Les files se calculent par lots, sans événement par unité : la durée n'y coûte rien.
+   */
+  dureeMinUnite: 0.001,
 } as const;
 
 /** Vol : distance, durée et carburant. */
@@ -1261,8 +1505,11 @@ export const VOL = {
   positionBase: 900,
   parPosition: 6,
   memePosition: 5,
-  /** Durée (s) = dureeFixe + dureeFacteur × √(distance / (vitesse × %vitesse)). */
-  dureeFixe: 30,
+  /**
+   * Durée (s) = dureeFixe + dureeFacteur × √(distance / (vitesse × %vitesse)), le tout divisé par le rythme des flottes.
+   * Part fixe : 10 s depuis le 2 décembre 2026 (30 avant), soit 2,5 s à la vitesse ×1.
+   */
+  dureeFixe: 10,
   dureeFacteur: 4000,
   diviseurConso: 35000,
 } as const;

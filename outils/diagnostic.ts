@@ -5,6 +5,7 @@ import { puissance } from '../moteur/src/combat.ts';
 import { PROFILS } from '../moteur/src/bots/profils.ts';
 import { REGLES, VAISSEAUX } from '../moteur/src/contenu.ts';
 import { entrees, multiplier, total, valeur } from '../moteur/src/economie.ts';
+import { maxFlottes } from '../moteur/src/monde.ts';
 import { HEURE, JOUR } from '../moteur/src/temps.ts';
 
 const m = creerUnivers({ nbBots: 1000, graine: 1, avecJoueur: false });
@@ -35,7 +36,7 @@ for (let h = 1; h <= 25 * 24; h++) {
       const butin = valeur(multiplier(r.ressources, REGLES.tauxPillage));
       if (butin < 400 * 14) { compter('butin sous le seuil'); continue; }
       const soute = pl.reduce((s, p) => s + (p.vaisseaux.navette ?? 0) * 4500 + (p.vaisseaux.cargo ?? 0) * 22000, 0);
-      const libres = 1 + j.recherches.informatique - j.flottesEnVol;
+      const libres = maxFlottes(j) - j.flottesEnVol;
       compter(libres <= 0 ? 'attaquable mais aucun créneau' : soute === 0 ? 'attaquable mais aucun transporteur' : soute < total(multiplier(r.ressources, REGLES.tauxPillage)) / 3 ? 'attaquable, soute < 1/3 du butin' : 'attaquable');
     }
   }

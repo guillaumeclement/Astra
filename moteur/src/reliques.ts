@@ -5,7 +5,8 @@
  * - Chacune donne +25 % de production de sa ressource à toutes les planètes de
  *   son détenteur ; les sept ensemble, +50 % sur chacune (`bonusDeReliques`).
  * - Elles apparaissent au jour 3 sur la planète principale de bots actifs tirés
- *   au hasard, un par relique.
+ *   au hasard, un par relique. Les joueurs en reçoivent un message, qui dit ce
+ *   qu'elles font et comment les prendre (`annoncerApparition`).
  * - Gagner un combat sur la planète qui en porte (le défenseur n'a plus rien en
  *   position) les fait passer aussitôt à l'attaquant, sur la planète d'où
  *   partait l'attaque.
@@ -17,13 +18,20 @@
  */
 import { RELIQUES, RESSOURCES, type IdRessource } from './contenu.ts';
 import { mettreAJour, recalculer, reliquesDe } from './economie.ts';
-import { planifier } from './monde.ts';
+import { envoyerMessage, planifier } from './monde.ts';
 import { JOUR } from './temps.ts';
 import type { Joueur, Monde, Planete } from './types.ts';
 
 /** Reliques que porte cette planète. */
 export function reliquesSur(m: Pick<Monde, 'reliques'>, p: Pick<Planete, 'id'>): IdRessource[] {
   return RESSOURCES.filter((r) => m.reliques[r] === p.id);
+}
+
+/** Depuis quand cette planète garde sa plus ancienne relique (durée, en secondes ; 0 si elle n'en porte aucune). */
+export function regneSur(m: Pick<Monde, 'reliques' | 'reliquesDepuis' | 't'>, p: Pick<Planete, 'id'>): number {
+  let regne = 0;
+  for (const r of RESSOURCES) if (m.reliques[r] === p.id) regne = Math.max(regne, m.t - m.reliquesDepuis[r]);
+  return regne;
 }
 
 /** Ce joueur détient-il au moins une relique ? */
@@ -59,6 +67,7 @@ function placer(m: Monde, reliques: readonly IdRessource[], exclu?: Joueur): IdR
     const j = m.rng.choisir(candidats);
     changerDetenteurs(m, [j], () => {
       m.reliques[r] = j.planetes[0];
+      m.reliquesDepuis[r] = m.t;
     });
     m.stats.reliquesPlacees++;
   }
@@ -70,7 +79,26 @@ function placer(m: Monde, reliques: readonly IdRessource[], exclu?: Joueur): IdR
  * y sont placées ; celles qui n'ont pas trouvé de bot font un nouvel essai un jour plus tard.
  */
 export function apparitionReliques(m: Monde, visees: readonly IdRessource[] = RESSOURCES): void {
-  reessayer(m, placer(m, visees.filter((r) => m.reliques[r] === null)));
+  // Les premières de l'univers : aucune n'était encore sur une planète.
+  const premieres = RESSOURCES.every((r) => m.reliques[r] === null);
+  const libres = visees.filter((r) => m.reliques[r] === null);
+  const restantes = placer(m, libres);
+  if (premieres && restantes.length < libres.length) annoncerApparition(m);
+  reessayer(m, restantes);
+}
+
+/** Message aux joueurs à la première apparition : ce que font les reliques, et comment les prendre. */
+function annoncerApparition(m: Monde): void {
+  const pct = (x: number): string => `+${Math.round(100 * x)} %`;
+  const texte =
+    `${RESSOURCES.length} reliques, une par ressource, sont apparues chez des joueurs de l'univers. ` +
+    `Chacune donne ${pct(RELIQUES.bonus)} de production de sa ressource sur toutes les planètes de son détenteur ; ` +
+    `les ${RESSOURCES.length} ensemble, ${pct(RELIQUES.bonusComplet)} sur chacune. ` +
+    `Pour en prendre une, gagnez un combat sur la planète qui la porte : elle passe aussitôt sur la planète d'où part votre attaque. ` +
+    `À plusieurs, une coalition peut donner l'assaut ensemble. ` +
+    `Détenir une relique retire la protection des débutants. ` +
+    `Où elles sont : Classement, onglet Reliques.`;
+  for (const j of m.joueurs) if (!j.supprime) envoyerMessage(m, j, { type: 'info', titre: 'Les reliques sont apparues', texte });
 }
 
 function reessayer(m: Monde, reliques: IdRessource[]): void {
@@ -90,10 +118,33 @@ export function prendreReliques(m: Monde, cible: Planete, vers: Planete): IdRess
   const prises = reliquesSur(m, cible);
   if (prises.length === 0 || vers.proprietaire === cible.proprietaire) return [];
   changerDetenteurs(m, [m.joueurs[cible.proprietaire], m.joueurs[vers.proprietaire]], () => {
-    for (const r of prises) m.reliques[r] = vers.id;
+    for (const r of prises) {
+      m.reliques[r] = vers.id;
+      m.reliquesDepuis[r] = m.t;
+    }
   });
   m.stats.reliquesVolees += prises.length;
   return prises;
+}
+
+/**
+ * Un assaut groupé a gagné sur cette planète : ses reliques sont réparties entre ces planètes, une
+ * chacune dans l'ordre donné, en recommençant au début s'il en reste. Renvoie, pour chaque planète,
+ * celles qu'elle reçoit.
+ */
+export function repartirReliques(m: Monde, cible: Planete, vers: readonly Planete[]): IdRessource[][] {
+  const recues: IdRessource[][] = vers.map(() => []);
+  const prises = reliquesSur(m, cible);
+  if (prises.length === 0 || vers.length === 0) return recues;
+  changerDetenteurs(m, [m.joueurs[cible.proprietaire], ...vers.map((p) => m.joueurs[p.proprietaire])], () => {
+    prises.forEach((r, i) => {
+      m.reliques[r] = vers[i % vers.length].id;
+      m.reliquesDepuis[r] = m.t;
+      recues[i % vers.length].push(r);
+    });
+  });
+  m.stats.reliquesVolees += prises.length;
+  return recues;
 }
 
 /** Ce joueur quitte l'univers : ses reliques réapparaissent chez d'autres bots (ou plus tard, s'il n'y en a aucun). */

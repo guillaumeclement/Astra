@@ -9,7 +9,7 @@ import { distance, dureeVol, vitesseFlotte } from '../galaxie.ts';
 import { cleCoord } from '../monde.ts';
 import { HEURE, rythmeFlotte } from '../temps.ts';
 import { reliquesSur } from '../reliques.ts';
-import { lanceurDeSorts } from './profils.ts';
+import { gardeMagique } from './profils.ts';
 import { IA, actif } from './reglages.ts';
 import { type Ctx, flotteDeCombat, protege, somme } from './contexte.ts';
 import { sonder } from './reperage.ts';
@@ -40,7 +40,7 @@ export function riposter(ctx: Ctx): number | null {
       if (connu && m.t - connu.t < HEURE) continue;
       if (protege(ctx, m.joueurs[o.proprietaire])) continue;
       // Une flotte qui attaque rentre au bout du même temps : le rapport doit arriver avant.
-      const retour = f.mission === 'attaque' || f.mission === 'invasion' ? f.arrivee + (f.arrivee - f.depart) : Infinity;
+      const retour = f.mission === 'attaque' || f.mission === 'invasion' ? f.arrivee + (f.trajet ?? f.arrivee - f.depart) : Infinity;
       const t = sonder(ctx, o, 0, retour - IA.margeArrivee);
       if (t === null) continue;
       ripostes++;
@@ -185,7 +185,7 @@ export function mettreALAbri(ctx: Ctx): void {
  */
 function aAbriter(ctx: Ctx, p: Planete): Vaisseaux {
   const vaisseaux: Vaisseaux = { ...p.vaisseaux };
-  if (ctx.profil.partMagie > 0) for (const id of Object.keys(vaisseaux) as IdVaisseau[]) if (lanceurDeSorts(id)) delete vaisseaux[id];
+  if (ctx.profil.partMagie > 0) for (const id of Object.keys(vaisseaux) as IdVaisseau[]) if (gardeMagique(id)) delete vaisseaux[id];
   return vaisseaux;
 }
 

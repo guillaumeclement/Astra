@@ -13,17 +13,17 @@ import { Rng } from './aleatoire.ts';
 import { FileEvenements, type FileExportee } from './fileEvenements.ts';
 import { IDS_BATIMENTS, IDS_RECHERCHES, REGLES, RESSOURCES, res, type IdRessource, type Res } from './contenu.ts';
 import { crediter, recalculer, total } from './economie.ts';
-import { bourseVide, cleCoord, cleSysteme, gisementsEn, planifier, reliquesAbsentes, statsV18, statsV19, statsV20, statsV21, statsV23, statsV26, statsV29, statsV30, statsV31, statsV32 } from './monde.ts';
+import { bourseVide, cleCoord, cleSysteme, gisementsEn, planifier, reliquesAbsentes, reliquesJamaisPosees, statsV18, statsV19, statsV20, statsV21, statsV23, statsV26, statsV29, statsV30, statsV31, statsV32, statsV34, statsV36 } from './monde.ts';
 import { planifierApparition } from './reliques.ts';
 import { maintenirPopulation } from './bots/cycle.ts';
 import { dort, heureLocaleDe } from './bots/emploiDuTemps.ts';
 import { dateDeJeu, rattraper, type OptionsRattrapage } from './simulation.ts';
 import { HEURE } from './temps.ts';
-import type { Bourse, ConfigMonde, EtatBot, Evenement, Flotte, Joueur, Monde, Planete, Rapport, Reseau, Stats } from './types.ts';
+import type { Bourse, Coalition, ConfigMonde, EtatBot, Evenement, Flotte, Joueur, Monde, Planete, Rapport, Reseau, Stats } from './types.ts';
 
 const FORMAT = 'sauvegarde-moteur';
 /** À incrémenter à chaque changement de structure, avec une migration dans `deserialiser`. */
-export const VERSION_SAUVEGARDE = 33;
+export const VERSION_SAUVEGARDE = 40;
 
 type BotDonnees = Omit<EtatBot, 'rng'> & { rng: number[] };
 type JoueurDonnees = Omit<Joueur, 'rapports' | 'bot'> & { rapports: Rapport[]; bot: BotDonnees | null };
@@ -44,6 +44,9 @@ export interface DonneesMonde {
   prochainIdMessage: number;
   bourse: Bourse;
   reliques: Record<IdRessource, number | null>;
+  reliquesDepuis: Record<IdRessource, number>;
+  coalitions: Coalition[];
+  prochainIdCoalition: number;
   stats: Stats;
 }
 
@@ -53,6 +56,8 @@ export interface Sauvegarde {
   /** Heure réelle (ms) correspondant à t = 0 : sert à calculer le temps à rattraper. */
   origineMs: number;
   enregistreeMs: number;
+  /** Partie en pause : heure réelle (ms) à laquelle l'horloge du jeu s'est arrêtée. Absente : le temps s'écoule. */
+  pauseMs?: number;
   monde: DonneesMonde;
 }
 
@@ -79,6 +84,9 @@ export function versDonnees(m: Monde): DonneesMonde {
     prochainIdMessage: m.prochainIdMessage,
     bourse: m.bourse,
     reliques: m.reliques,
+    reliquesDepuis: m.reliquesDepuis,
+    coalitions: m.coalitions,
+    prochainIdCoalition: m.prochainIdCoalition,
     stats: m.stats,
   };
 }
@@ -107,6 +115,9 @@ export function depuisDonnees(d: DonneesMonde): Monde {
     prochainIdMessage: d.prochainIdMessage,
     bourse: d.bourse,
     reliques: d.reliques,
+    reliquesDepuis: d.reliquesDepuis,
+    coalitions: d.coalitions,
+    prochainIdCoalition: d.prochainIdCoalition,
     stats: d.stats,
   };
   // Index dérivés, reconstruits dans l'ordre de création des planètes (comme à l'origine).
@@ -121,8 +132,8 @@ export function depuisDonnees(d: DonneesMonde): Monde {
   return m;
 }
 
-export function serialiser(m: Monde, origineMs: number, maintenantMs: number = Date.now()): string {
-  const s: Sauvegarde = { format: FORMAT, version: VERSION_SAUVEGARDE, origineMs, enregistreeMs: maintenantMs, monde: versDonnees(m) };
+export function serialiser(m: Monde, origineMs: number, maintenantMs: number = Date.now(), pauseMs?: number): string {
+  const s: Sauvegarde = { format: FORMAT, version: VERSION_SAUVEGARDE, origineMs, enregistreeMs: maintenantMs, ...(pauseMs !== undefined ? { pauseMs } : {}), monde: versDonnees(m) };
   return JSON.stringify(s);
 }
 
@@ -130,6 +141,8 @@ export interface PartieChargee {
   monde: Monde;
   origineMs: number;
   enregistreeMs: number;
+  /** Partie enregistrée en pause : heure réelle (ms) de l'arrêt de l'horloge. */
+  pauseMs?: number;
 }
 
 export function deserialiser(texte: string): PartieChargee {
@@ -246,18 +259,76 @@ export function deserialiser(texte: string): PartieChargee {
     s.monde.config.vitesseEco /= 8;
     s.monde.config.vitesseFlotte /= 4;
   }
+  // v34 : coalitions (aucune en cours, compteurs à zéro) ; la date d'arrivée des reliques n'était pas notée
+  // (zéro : leurs détenteurs sont censés les garder depuis toujours).
+  if (s.version < 34) {
+    s.monde.reliquesDepuis = reliquesJamaisPosees();
+    s.monde.stats = { ...statsV34(), ...s.monde.stats };
+    s.monde.coalitions = [];
+    s.monde.prochainIdCoalition = 1;
+  }
+  // v35 : Réseau de laboratoires, Cryptographie, Postcombustion et Fortification, au niveau zéro.
+  if (s.version < 35) for (const j of s.monde.joueurs as Ancien[]) for (const id of IDS_RECHERCHES) j.recherches[id] ??= 0;
+  // v36 : siphonneurs et illusionnistes (compteurs à zéro ; personne n'en a).
+  if (s.version < 36) s.monde.stats = { ...statsV36(), ...s.monde.stats };
+  // v37 : le siphonneur s'appelait `passeur` (seule la version 36 en a connu).
+  if (s.version === 36) migrerV36versV37(s.monde);
+  // v38 : terraformeur, forages et enrichissements (niveau zéro, rapports d'espionnage compris).
+  if (s.version < 38) {
+    for (const p of s.monde.planetes as Ancien[]) migrerBatiments(p.batiments);
+    for (const j of s.monde.joueurs as Ancien[]) {
+      for (const id of IDS_RECHERCHES) j.recherches[id] ??= 0;
+      for (const r of j.rapports as Ancien[]) migrerBatiments(r.batiments);
+      for (const msg of j.messages as Ancien[]) if (msg.type === 'espionnage' && msg.rapport) migrerBatiments(msg.rapport.batiments);
+    }
+  }
+  // v39 : la recherche Prospection est retirée (seule la version 38 l'a connue).
+  if (s.version === 38) migrerV38versV39(s.monde);
+  // v40 : un seul enrichissement, commun à toutes les ressources (les versions 38 et 39 en avaient deux).
+  if (s.version === 38 || s.version === 39) migrerV39versV40(s.monde);
   const monde = depuisDonnees(s.monde);
   // Après migration, les caches (production, énergie) sont recalculés.
   if (migree) for (const p of monde.planetes) if (!p.detruite) recalculer(monde, p);
   if (s.version < 15) apresMigrationV15(monde);
   if (s.version < 26) planifierApparition(monde);
-  return { monde, origineMs: s.origineMs ?? 0, enregistreeMs: s.enregistreeMs ?? 0 };
+  return { monde, origineMs: s.origineMs ?? 0, enregistreeMs: s.enregistreeMs ?? 0, ...(typeof s.pauseMs === 'number' ? { pauseMs: s.pauseMs } : {}) };
 }
 
 // ── Migrations ──────────────────────────────────────────────────────────────
 
 /** Les anciennes sauvegardes ont une forme connue mais non typée : on les manipule librement. */
 type Ancien = Record<string, any>;
+
+/**
+ * Version 36 → 37 : le passeur devient le siphonneur. L'unité change de nom partout où elle est comptée
+ * (planètes, flottes, files, rapports, mémoire des bots), comme le compteur `butinPasse` et le champ `passe`
+ * des rapports de combat.
+ */
+function migrerV36versV37(d: Ancien): void {
+  const renommer = (o: unknown): void => {
+    if (o === null || typeof o !== 'object') return;
+    if (Array.isArray(o)) {
+      for (const x of o) renommer(x);
+      return;
+    }
+    const a = o as Ancien;
+    if ('passeur' in a) {
+      a.siphonneur = a.passeur;
+      delete a.passeur;
+    }
+    if (a.unite === 'passeur') a.unite = 'siphonneur';
+    if (a.type === 'combat' && 'passe' in a) {
+      a.siphonne = a.passe;
+      delete a.passe;
+    }
+    for (const k in a) renommer(a[k]);
+  };
+  renommer(d);
+  if ('butinPasse' in d.stats) {
+    d.stats.butinSiphonne = d.stats.butinPasse;
+    delete d.stats.butinPasse;
+  }
+}
 
 /**
  * Version 23 → 24 : trésor du joueur. Les crédits de ses planètes et ceux des
@@ -333,6 +404,56 @@ function migrerV20versV21(d: Ancien, origineMs: number): void {
 }
 
 /** Bâtiments manquants → 0 ; l'entrepôt de la version 1 disparaît (plus de stockage plafonné). */
+/**
+ * Version 38 → 39 : la recherche Prospection disparaît (le forage, à un seul niveau, ne demande plus que
+ * l'Énergie). Son niveau est oublié ; celle qui était en cours est remboursée, comme à la perte d'un laboratoire.
+ */
+function migrerV38versV39(d: Ancien): void {
+  for (const j of d.joueurs as Ancien[]) {
+    delete j.recherches.prospection;
+    if (j.recherche?.id === 'prospection') {
+      const k = 2 ** (j.recherche.niveau - 1);
+      const stock = d.planetes[j.recherche.planete]?.stock;
+      if (stock) {
+        stock.cristal += 600_000 * k;
+        stock.hydrogene += 300_000 * k;
+      }
+      j.credits += 500_000 * k;
+      j.recherche = null; // l'événement de fin devient caduc
+    }
+    if (j.fileRecherches) j.fileRecherches = j.fileRecherches.filter((r: Ancien) => r.id !== 'prospection');
+  }
+}
+
+/**
+ * Version 39 → 40 : l'enrichissement du mana et celui de l'uranium deviennent un seul bâtiment, commun à
+ * toutes les ressources. Partout (planètes, rapports, chantiers, files), il prend le plus haut des deux niveaux.
+ */
+function migrerV39versV40(d: Ancien): void {
+  const ANCIENS: unknown[] = ['enrichissementMana', 'enrichissementUranium'];
+  const fondre = (o: unknown): void => {
+    if (o === null || typeof o !== 'object') return;
+    if (Array.isArray(o)) {
+      for (let i = 0; i < o.length; i++) {
+        if (ANCIENS.includes(o[i])) o[i] = 'enrichissement';
+        else fondre(o[i]);
+      }
+      return;
+    }
+    const a = o as Ancien;
+    if ('enrichissementMana' in a || 'enrichissementUranium' in a) {
+      a.enrichissement = Math.max(a.enrichissementMana ?? 0, a.enrichissementUranium ?? 0);
+      delete a.enrichissementMana;
+      delete a.enrichissementUranium;
+    }
+    for (const k in a) {
+      if (ANCIENS.includes(a[k])) a[k] = 'enrichissement';
+      else fondre(a[k]);
+    }
+  };
+  fondre(d);
+}
+
 function migrerBatiments(b: Ancien | undefined): void {
   if (!b) return;
   delete b.entrepot;
@@ -520,6 +641,7 @@ function completerRessources(x: unknown): void {
 /**
  * Ouvre une sauvegarde et rattrape le temps écoulé depuis : le monde a continué
  * de vivre pendant l'absence du joueur. `rattrape` : durée de jeu simulée (s).
+ * Une partie enregistrée en pause n'a rien à rattraper au-delà de l'heure de sa pause.
  */
 export async function reprendrePartie(
   texte: string,
@@ -527,6 +649,6 @@ export async function reprendrePartie(
 ): Promise<PartieChargee & { rattrape: number }> {
   const partie = deserialiser(texte);
   const avant = partie.monde.t;
-  await rattraper(partie.monde, dateDeJeu(partie.origineMs, options.maintenantMs ?? Date.now()), options);
+  await rattraper(partie.monde, dateDeJeu(partie.origineMs, partie.pauseMs ?? options.maintenantMs ?? Date.now()), options);
   return { ...partie, rattrape: partie.monde.t - avant };
 }

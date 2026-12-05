@@ -24,8 +24,16 @@ export function nouveauMonde(config: ConfigMonde): Monde {
     prochainIdMessage: 1,
     bourse: bourseVide(),
     reliques: reliquesAbsentes(),
+    reliquesDepuis: reliquesJamaisPosees(),
+    coalitions: [],
+    prochainIdCoalition: 1,
     stats: statsVides(),
   };
+}
+
+/** Dates d'arrivée des reliques, toutes à zéro (aucune n'est encore apparue, ou la date n'est pas connue). */
+export function reliquesJamaisPosees(): Record<IdRessource, number> {
+  return Object.fromEntries(RESSOURCES.map((r) => [r, 0])) as Record<IdRessource, number>;
 }
 
 /** Aucune relique encore apparue. */
@@ -114,6 +122,43 @@ export function statsVides(): Stats {
     ...statsV30(),
     ...statsV31(),
     ...statsV32(),
+    ...statsV34(),
+    ...statsV36(),
+  };
+}
+
+/** Compteurs apparus en version 36 de la sauvegarde (siphonneurs, illusionnistes), à zéro. */
+export function statsV36(): Pick<Stats, 'butinSiphonne' | 'leurresTouches'> {
+  return { butinSiphonne: 0, leurresTouches: 0 };
+}
+
+/** Compteurs apparus en version 34 de la sauvegarde (coalitions), à zéro. */
+export function statsV34(): Pick<
+  Stats,
+  | 'appels'
+  | 'promesses'
+  | 'assautsLances'
+  | 'flottesEnAssaut'
+  | 'flottesRetirees'
+  | 'assauts'
+  | 'assautsGagnes'
+  | 'valeurEnAssaut'
+  | 'pertesEnAssaut'
+  | 'pertesSousAssaut'
+  | 'appelsFermes'
+> {
+  return {
+    appels: 0,
+    promesses: 0,
+    assautsLances: 0,
+    flottesEnAssaut: 0,
+    flottesRetirees: 0,
+    assauts: 0,
+    assautsGagnes: 0,
+    valeurEnAssaut: 0,
+    pertesEnAssaut: 0,
+    pertesSousAssaut: 0,
+    appelsFermes: 0,
   };
 }
 
@@ -356,6 +401,7 @@ export function maxPlanetes(j: Joueur): number {
   return 1 + Math.floor((j.recherches.astrophysique + 1) / 2);
 }
 
+/** Flottes que le joueur peut avoir en vol à la fois. */
 export function maxFlottes(j: Joueur): number {
-  return 1 + j.recherches.informatique;
+  return REGLES.flottesDeBase + j.recherches.informatique;
 }

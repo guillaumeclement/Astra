@@ -15,15 +15,16 @@ import {
   type IdVaisseau,
   type Res,
 } from '../contenu.ts';
-import { placerOrdre } from '../bourse.ts';
+import { ordresDe, placerOrdre } from '../bourse.ts';
 import { pointsApprox, protegeDe } from '../classement.ts';
-import { capaciteCargo, crediter, entrees, sommeCouts, valeur } from '../economie.ts';
+import { capaciteCargo, crediter, entrees, facteurCryptographie, sommeCouts, valeur } from '../economie.ts';
 import { planeteEn } from '../monde.ts';
 import { compositionAdaptee } from './adaptation.ts';
 import { versionMemoire } from './memoire.ts';
-import { compositionDuBot, traitsDuBot, type Composition, type Profil, type Traits } from './profils.ts';
+import { Rng } from '../aleatoire.ts';
+import { VARIETE, compositionDuBot, traitsDuBot, type Composition, type Profil, type Traits } from './profils.ts';
 import { IA, actif } from './reglages.ts';
-import type { EtatBot, Flotte, Joueur, Monde, Ordre, Planete, Rival, Vaisseaux } from '../types.ts';
+import type { EtatBot, Flotte, Joueur, Monde, Ordre, Planete, Rapport, Rival, Vaisseaux } from '../types.ts';
 
 export const TRANSPORTEURS = ['cargo', 'navette'] as const;
 
@@ -94,19 +95,46 @@ export interface Ctx {
 }
 
 /** Compositions déjà tirées (elles ne changent pas : voir `compositionDuBot`), et leur adaptation tant que la mémoire du bot n'a pas changé. */
-const compositions = new WeakMap<Joueur, { profil: Profil; graine: number; composition: Composition; adaptee?: { version: number; composition: Composition } }>();
+const compositions = new WeakMap<Joueur, { profil: Profil; graine: number; nouvelles: string; composition: Composition; adaptee?: { version: number; composition: Composition } }>();
 
 /** Composition du bot : la sienne, adaptée à ce qu'il a vu et subi si ce comportement est en service (voir adaptation.ts). */
 export function compositionDe(m: Monde, j: Joueur, profil: Profil): Composition {
   let connue = compositions.get(j);
-  if (!connue || connue.profil !== profil || connue.graine !== m.config.graine) {
-    connue = { profil, graine: m.config.graine, composition: compositionDuBot(profil, m.config.graine, j.id) };
+  const siphonneurs = actif(m, j, 'siphonneurs') ? (profil.siphonneurs ?? 0) : 0;
+  const illusionnistes = actif(m, j, 'illusionnistes') ? (profil.illusionnistes ?? 0) : 0;
+  const nucleaires = actif(m, j, 'cuirasseNucleaire') ? (profil.cuirassesNucleaires ?? 0) : 0;
+  const nouvelles = `${siphonneurs}/${illusionnistes}/${nucleaires}`;
+  if (!connue || connue.profil !== profil || connue.graine !== m.config.graine || connue.nouvelles !== nouvelles) {
+    const composition = avecUnitesNouvelles(compositionDuBot(profil, m.config.graine, j.id), profil, siphonneurs, illusionnistes, nucleaires, m.config.graine, j.id);
+    connue = { profil, graine: m.config.graine, nouvelles, composition };
     compositions.set(j, connue);
   }
   if (!j.bot || !actif(m, j, 'composition')) return connue.composition;
   const version = versionMemoire(j.bot);
   if (connue.adaptee?.version !== version) connue.adaptee = { version, composition: compositionAdaptee(connue.composition, j.bot) };
   return connue.adaptee.composition;
+}
+
+/**
+ * Ajoute à la composition du bot ses siphonneurs (garnison) et ses illusionnistes (défense magique du profil,
+ * sinon garnison), au poids du profil multiplié par un facteur propre au bot, comme les autres unités
+ * (`VARIETE.ecart`). Un tirage à part : sans eux, la composition est exactement celle d'avant. Le cuirassé
+ * nucléaire entre de même dans sa flotte (tiré après eux : leurs facteurs ne changent pas).
+ */
+function avecUnitesNouvelles(c: Composition, profil: Profil, siphonneurs: number, illusionnistes: number, nucleaires: number, graine: number, joueur: number): Composition {
+  if (siphonneurs === 0 && illusionnistes === 0 && nucleaires === 0) return c;
+  const rng = new Rng(Math.imul(graine | 0, 0x6d2b79f5) ^ Math.imul(joueur + 1, 0x27d4eb2f) ^ 0x3c6e);
+  const ln = Math.log(VARIETE.ecart);
+  const facteur = (): number => Math.exp(rng.entre(-ln, ln));
+  const fp = facteur();
+  const fi = facteur();
+  const fn = facteur();
+  const garnison = { ...c.garnison };
+  const magie = { ...c.magie };
+  if (siphonneurs > 0) garnison.siphonneur = siphonneurs * fp;
+  if (illusionnistes > 0) (Object.keys(profil.magie).length > 0 ? magie : garnison).illusionniste = illusionnistes * fi;
+  const flotte = nucleaires > 0 ? { ...c.flotte, cuirasseNucleaire: nucleaires * fn } : c.flotte;
+  return { ...c, flotte, garnison, magie };
 }
 
 /** Traits déjà tirés (ils ne changent pas : voir `traitsDuBot`). */
@@ -165,7 +193,7 @@ export function flottesEnVue(m: Monde, j: Joueur): Pick<Ctx, 'menaces' | 'retour
     if (!cible || cible.proprietaire !== j.id) continue;
     if (f.mission !== 'frappe') {
       // Une flotte met autant de temps à rentrer qu'à venir.
-      const retour = f.enRetour ? f.retour : f.arrivee + (f.arrivee - f.depart);
+      const retour = f.enRetour ? f.retour : f.arrivee + (f.trajet ?? f.arrivee - f.depart);
       retoursHostiles.set(f.origine, Math.min(retoursHostiles.get(f.origine) ?? Infinity, retour));
     }
     if (f.enRetour) continue;
@@ -232,12 +260,12 @@ export function enRouteVers(ctx: Ctx, p: Planete): Res | undefined {
 }
 
 /**
- * Ses ordres ouverts en bourse, dans l'ordre du carnet. Le carnet de tout l'univers n'est relu qu'une
- * fois par réveil, puis après chaque ordre qu'il passe (`ordonner`) : le relire pour chaque planète et
- * chaque ressource prenait 9 % du temps de calcul.
+ * Ses ordres ouverts en bourse, dans l'ordre du carnet, tels qu'ils étaient à la lecture : relus une fois
+ * par réveil, puis après chaque ordre qu'il passe (`ordonner`). Ils viennent de l'index du carnet (voir
+ * bourse.ts) : relire le carnet de tout l'univers prenait 11 % du temps de calcul à 5 000 bots.
  */
 export function mesOrdres(ctx: Ctx): readonly Ordre[] {
-  ctx.ordres ??= ctx.m.bourse.ordres.filter((o) => o.joueur === ctx.j.id);
+  ctx.ordres ??= [...ordresDe(ctx.m, ctx.j.id)];
   return ctx.ordres;
 }
 
@@ -263,6 +291,17 @@ export function transporteursDe(p: Planete): Vaisseaux {
   return dispo;
 }
 
+/**
+ * Hackers qu'il lui faut pour surclasser ceux d'un rapport. La Cryptographie adverse est celle du rapport
+ * s'il montre les recherches ; sinon il la suppose égale à la sienne.
+ */
+export function hackersPourSurclasser(j: Joueur, r: Rapport): number {
+  const n = r.agents?.hacker ?? 0;
+  const adverse = r.recherches?.cryptographie;
+  if (adverse === undefined || adverse === j.recherches.cryptographie) return n + 1;
+  return Math.floor((n * facteurCryptographie(adverse)) / facteurCryptographie(j.recherches.cryptographie)) + 1;
+}
+
 export function nbAchetable(cout: Res, budget: Res, part: number): number {
   let n = Infinity;
   for (const r of RESSOURCES) if (cout[r] > 0) n = Math.min(n, (budget[r] * part) / cout[r]);
@@ -286,6 +325,12 @@ export function flotteDeCombat(v: Vaisseaux): Vaisseaux {
 export function combattantAuSol(id: IdVaisseau): boolean {
   const d = VAISSEAUX[id];
   return d.terrestre === true && id !== 'maitreMagicien' && (!d.sort || d.sort === 'deflagration' || d.sort === 'invocation');
+}
+
+/** Siphonneurs et illusionnistes : ils ne combattent pas, mais suivent la flotte d'un arcaniste sur sa base des raids. */
+export function suitLaFlotte(id: IdVaisseau): boolean {
+  const sort = VAISSEAUX[id].sort;
+  return sort === 'siphon' || sort === 'illusion';
 }
 
 /** Ce qui fait la force d'un raid : les vaisseaux de combat et, pour un arcaniste (`auSol`), ses combattants au sol. */

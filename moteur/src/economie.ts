@@ -10,9 +10,12 @@
  */
 import { rythmeEco } from './temps.ts';
 import {
+  ENRICHISSEMENT,
+  FORAGES,
   DEFENSES,
   DOME,
   FRAPPES,
+  GISEMENTS,
   IDS_BATIMENTS,
   IDS_MISSILES,
   IDS_PRODUCTEURS,
@@ -28,6 +31,8 @@ import {
   REGLES,
   RELIQUES,
   RESSOURCES,
+  TECHNOS,
+  TERRAFORMATION,
   VAISSEAUX,
   VALEUR,
   res,
@@ -121,6 +126,45 @@ export function debitTresor(m: Monde, j: Joueur): number {
   return s;
 }
 
+/** Ce que la Cryptographie fait de chaque hacker : 1 sans la recherche, `bonusCryptographie` de plus par niveau. */
+export function facteurCryptographie(niveau: number | undefined): number {
+  return 1 + TECHNOS.bonusCryptographie * (niveau ?? 0);
+}
+
+/** Force des hackers du joueur au piratage : leur nombre, bonifié par sa Cryptographie. */
+export function forceHackers(m: Monde, j: Joueur): number {
+  return hackersDe(m, j) * facteurCryptographie(j.recherches.cryptographie);
+}
+
+/** Part des défenses détruites que ce joueur remet en état après un combat (Fortification). */
+export function reconstructionDefenses(j: Pick<Joueur, 'recherches'>): number {
+  return Math.min(Math.max(TECHNOS.reconstructionMax, REGLES.reconstructionDefenses), REGLES.reconstructionDefenses + TECHNOS.bonusFortification * (j.recherches.fortification ?? 0));
+}
+
+/**
+ * Niveau de laboratoire qui compte pour une recherche menée sur la planète `planeteId` : le sien, plus ceux
+ * des `reseau` meilleurs autres laboratoires du joueur (un par niveau du Réseau de laboratoires).
+ */
+export function laboratoireEffectif(planetes: readonly { id: number; batiments: { laboratoire: number } }[], planeteId: number, reseau: number): number {
+  let niveau = 0;
+  const autres: number[] = [];
+  for (const p of planetes) {
+    if (p.id === planeteId) niveau = p.batiments.laboratoire;
+    else if (p.batiments.laboratoire > 0) autres.push(p.batiments.laboratoire);
+  }
+  if (reseau <= 0 || autres.length === 0) return niveau;
+  autres.sort((a, b) => b - a);
+  for (let i = 0; i < Math.min(reseau, autres.length); i++) niveau += autres[i];
+  return niveau;
+}
+
+/** Le laboratoire effectif d'une planète de ce joueur (voir `laboratoireEffectif`). */
+export function laboratoireDe(m: Pick<Monde, 'planetes'>, j: Pick<Joueur, 'planetes' | 'recherches'>, p: Planete): number {
+  const reseau = j.recherches.reseauLaboratoires ?? 0;
+  if (reseau <= 0) return p.batiments.laboratoire;
+  return laboratoireEffectif(j.planetes.map((id) => m.planetes[id]), p.id, reseau);
+}
+
 /** Hackers du joueur : ils travaillent en réseau, ceux de toutes ses planètes comptent ensemble. */
 export function hackersDe(m: Monde, j: Joueur): number {
   let n = 0;
@@ -198,6 +242,20 @@ export function capaciteLibre(v: Vaisseaux, soutes = 0): number {
   return Math.max(0, capaciteCargo(v, soutes) - encombrement(v));
 }
 
+/** Butin que les siphonneurs de ces unités envoient sans soute, Maîtrise des arcanes comprise (`arcanes` : niveau du propriétaire). */
+export function capaciteSiphon(v: Vaisseaux, arcanes = 0): number {
+  let c = 0;
+  for (const [id, n] of entrees(v)) c += (VAISSEAUX[id].siphon ?? 0) * n;
+  return Math.floor(c * (1 + MAGIE.puissance * arcanes));
+}
+
+/** Leurres que créent les illusionnistes de ces unités, Maîtrise des arcanes comprise. */
+export function leurresDe(v: Vaisseaux, arcanes = 0): number {
+  let n = 0;
+  for (const [id, k] of entrees(v)) n += (VAISSEAUX[id].leurres ?? 0) * k;
+  return Math.floor(n * (1 + MAGIE.puissance * arcanes));
+}
+
 export function coqueUnite(def: DefUnite): number {
   return def.coque ?? (def.cout.metal + def.cout.cristal) / 10;
 }
@@ -239,11 +297,43 @@ export function prerequisOk(j: Pick<Joueur, 'recherches'>, p: Pick<Planete, 'bat
   return true;
 }
 
-/** Puits de mana et mine d'uranium exigent un gisement sur la planète. */
-export function gisementRequis(id: IdBatiment, p: Pick<Planete, 'gisements'>): boolean {
-  if (id === 'puitsMana') return p.gisements.mana > 0;
-  if (id === 'mineUranium') return p.gisements.uranium > 0;
+/**
+ * Un emplacement : sa température et ses gisements naturels (`gisements`). Avec ses bâtiments, le forage,
+ * l'enrichissement et le terraformeur de la planète comptent ; sans eux, c'est l'emplacement nu.
+ */
+export type Lieu = Pick<Planete, 'temperature' | 'gisements'> & Partial<Pick<Planete, 'batiments'>>;
+
+/** Ce que l'enrichissement de la planète ajoute à chaque richesse. */
+function enrichissement(p: Pick<Lieu, 'batiments'>): number {
+  return ENRICHISSEMENT.parNiveau * (p.batiments?.enrichissement ?? 0);
+}
+
+/**
+ * Richesse du gisement de la planète, forage et enrichissement compris (`p.gisements` garde la richesse
+ * naturelle de l'emplacement) : le forage crée un gisement de `GISEMENTS.richesseForee` là où il n'y a rien,
+ * l'enrichissement ajoute au gisement, naturel ou foré. Sans gisement, zéro.
+ */
+export function richesse(r: 'mana' | 'uranium', p: Pick<Lieu, 'gisements' | 'batiments'>): number {
+  const naturelle = p.gisements[r];
+  const gisement = naturelle > 0 ? naturelle : (p.batiments?.[FORAGES[r]] ?? 0) > 0 ? GISEMENTS.richesseForee : 0;
+  return gisement <= 0 ? 0 : gisement + enrichissement(p);
+}
+
+/**
+ * Ce bâtiment a-t-il sa place sur la planète ? Puits de mana et mine d'uranium exigent un gisement (foré ou
+ * naturel), le forage un emplacement qui n'en a pas.
+ */
+export function gisementRequis(id: IdBatiment, p: Pick<Lieu, 'gisements' | 'batiments'>): boolean {
+  if (id === 'puitsMana') return richesse('mana', p) > 0;
+  if (id === 'mineUranium') return richesse('uranium', p) > 0;
+  for (const r of ['mana', 'uranium'] as const) if (id === FORAGES[r]) return p.gisements[r] <= 0;
   return true;
+}
+
+/** Niveau que ce bâtiment ne dépasse pas sur cette planète (infini pour la plupart) : le forage n'a qu'un niveau. */
+export function niveauMaxBatiment(id: IdBatiment, p: Pick<Planete, 'gisements'>): number {
+  for (const r of ['mana', 'uranium'] as const) if (id === FORAGES[r]) return p.gisements[r] > 0 ? 0 : 1;
+  return Infinity;
 }
 
 // ── Production ──────────────────────────────────────────────────────────────
@@ -266,29 +356,38 @@ type PlaneteProduction = Pick<Planete, 'batiments' | 'temperature' | 'gisements'
 
 /** Production horaire brute d'un bâtiment producteur (vitesse 1, hors facteur d'énergie). */
 /**
- * Rendement de l'emplacement pour une ressource : la température joue sur
- * l'hydrogène et la nourriture, les gisements sur le mana et l'uranium (0 sans
- * gisement). Métal, cristal et crédits ne dépendent pas de l'emplacement.
+ * Rendement de l'emplacement pour une ressource : sa richesse, que chaque niveau de terraformeur relève de
+ * `TERRAFORMATION.bonusParNiveau` (les deux leviers se multiplient).
  */
-export function facteurEmplacement(r: IdRessource, p: Pick<Planete, 'temperature' | 'gisements'>): number {
+export function facteurEmplacement(r: IdRessource, p: Lieu): number {
+  return richesseRessource(r, p) * (1 + TERRAFORMATION.bonusParNiveau * (p.batiments?.terraformeur ?? 0));
+}
+
+/**
+ * Richesse de l'emplacement pour une ressource : la température joue sur l'hydrogène et la nourriture, les
+ * gisements sur le mana et l'uranium (0 sans gisement) ; métal, cristal et crédits valent 1 partout. Sur une
+ * planète (`batiments`), l'enrichissement s'y ajoute, sauf pour les crédits.
+ */
+function richesseRessource(r: IdRessource, p: Lieu): number {
   switch (r) {
     case 'hydrogene':
-      return facteurTemperature(p.temperature);
+      return facteurTemperature(p.temperature) + enrichissement(p);
     case 'nourriture':
-      return facteurFerme(p.temperature);
+      return facteurFerme(p.temperature) + enrichissement(p);
     case 'mana':
-      return p.gisements.mana;
     case 'uranium':
-      return p.gisements.uranium;
-    default:
+      return richesse(r, p);
+    case 'credits':
       return 1;
+    default:
+      return 1 + enrichissement(p);
   }
 }
 
 /** Ressources dont la production dépend de l'emplacement. */
 export const RESSOURCES_LOCALES = ['hydrogene', 'nourriture', 'mana', 'uranium'] as const satisfies readonly IdRessource[];
 
-export function prodProducteur(id: IdProducteur, niveau: number, p: Pick<Planete, 'temperature' | 'gisements'>): number {
+export function prodProducteur(id: IdProducteur, niveau: number, p: Lieu): number {
   return PRODUCTEURS[id].base * courbe(niveau) * facteurEmplacement(PRODUCTEURS[id].ressource, p);
 }
 
@@ -732,7 +831,7 @@ export function dureeRecherche(m: AvecVitesse, cout: Res, laboratoire: number): 
 
 /** `niveauAtelier` : chantier spatial, caserne, tour des arcanes ou centre d'espionnage selon l'unité. */
 export function dureeUnite(m: AvecVitesse, cout: Res, niveauAtelier: number, fabrique = 0): number {
-  return Math.max(1, duree(m, cout, REGLES.diviseurUnite, niveauAtelier, fabrique));
+  return Math.max(REGLES.dureeMinUnite, duree(m, cout, REGLES.diviseurUnite, niveauAtelier, fabrique));
 }
 
 /** Les missiles se fabriquent `FRAPPES.facteurDuree` fois plus lentement qu'une unité de même coût. */

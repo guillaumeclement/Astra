@@ -178,6 +178,10 @@ export interface Flotte {
   proie?: number;
   /** Joueur que cette flotte a combattu (attaque, interception) : il la suit jusqu'à ce qu'elle se pose. */
   repereePar?: number;
+  /** Assaut d'une coalition (voir coalition.ts) : elle arrive au rendez-vous et combat avec les autres flottes de l'assaut. */
+  coalition?: number;
+  /** Durée réelle de son vol quand elle patiente jusqu'à un rendez-vous (assaut) : son retour ne dure pas plus. */
+  trajet?: number;
   depart: number;
   arrivee: number;
   retour: number;
@@ -194,6 +198,8 @@ export interface Rapport {
    */
   detail: number;
   ressources: Res;
+  /** Reliques que porte la planète au moment du rapport, à tout niveau de détail (absent sans relique). */
+  reliques?: IdRessource[];
   vaisseaux?: Vaisseaux;
   /** Unités à l'abri (même niveau de détail que la flotte). */
   abri?: Vaisseaux;
@@ -215,6 +221,46 @@ export interface Rapport {
    * n'y revient pas avec ce rapport tant que sa flotte n'a pas grossi (voir bots/raids.ts).
    */
   ecarte?: number;
+}
+
+/** Flotte promise à une coalition : la planète d'où elle partirait, ses unités et leur valeur à la date `t`. */
+export interface Promesse {
+  joueur: number;
+  planete: number;
+  vaisseaux: Vaisseaux;
+  valeur: number;
+  t: number;
+}
+
+/**
+ * Coalition contre le détenteur d'une relique (voir coalition.ts) : un appel public, les flottes promises,
+ * puis un assaut groupé au rendez-vous.
+ */
+export interface Coalition {
+  id: number;
+  /** Celui qui a ouvert l'appel : lui seul lance l'assaut. */
+  chef: number;
+  /** Planète visée (elle porte une relique) et son propriétaire. */
+  planete: number;
+  detenteur: number;
+  ouverte: number;
+  /** Sans assaut en cours à cette date, l'appel se ferme. */
+  expire: number;
+  promesses: Promesse[];
+  /** Dernier rapport d'un membre sur la planète (espionnage, ou fin d'un assaut) : tous les membres le lisent. */
+  rapport: Rapport | null;
+  /** Assaut en cours : date du combat (null sinon), et flottes parties pour lui (celles rappelées ou détruites y restent). */
+  rendezVous: number | null;
+  flottes: number[];
+  /** Assauts livrés. */
+  assauts: number;
+  /** Appel fermé : aucun autre ne s'ouvre sur cette planète avant cette date (null tant qu'il est ouvert). */
+  repos: number | null;
+  /** Joueurs qui ont retiré leur promesse parce qu'ils n'y trouvaient pas leur compte : ils ne reviennent pas (bots). */
+  refus: number[];
+  /** Chef bot : dernière fois qu'il a simulé l'assaut, et dernière sonde qu'il a envoyée pour lui. */
+  juge: number;
+  sonde: number;
 }
 
 /** État propre à un bot : personnalité, emploi du temps, mémoire. */
@@ -249,6 +295,8 @@ export interface EtatBot {
   colonisationJusqua: number;
   /** Plus grand nombre de hackers vu chez un attaquant (rapports de combat subis). */
   hackersHostiles: number;
+  /** Ce qu'il lui restait de son quota de hackers (`IA.hackersParJour`) à sa dernière commande, à la date `t`. Absent : quota entier. */
+  quotaHackers?: { t: number; reste: number };
   /** Ses meilleures cibles : pillées avec profit, il les sonde de nouveau une fois remplies (voir `espionner`). */
   fermes: Ferme[];
   /** Bâtiments mis en file avant une longue absence : ceux qui n'ont pas démarré sont retirés au réveil. */
@@ -371,6 +419,11 @@ export interface JournalMagie {
   absorbeEgide?: Record<Camp, number>;
   /** Multiplicateur d'attaque des invocateurs de chaque camp au premier round (0 sans invocateur ; absent si aucun camp n'en a). */
   invocation?: Record<Camp, number>;
+  /** Leurres créés par les illusionnistes de chaque camp, et ceux qu'un tir ou un sort a dissipés (absents sans illusionniste). */
+  leurres?: Record<Camp, number>;
+  leurresTouches?: Record<Camp, number>;
+  /** Aura des maîtres de chaque camp : ce qu'elle ajoute à ses sorts (0,27 = +27 %). Absent si aucun camp n'en a. */
+  aura?: Record<Camp, number>;
   /** Envoûtements annulés par les exorcistes de chaque camp. */
   exorcismes: Record<Camp, number>;
   /** Mages kamikazes de chaque camp bloqués par les exorcistes adverses (absent des anciens rapports). */
@@ -398,6 +451,8 @@ export interface MessageCombat {
   /** Défenses détruites puis remises en état après le combat. */
   reparees?: Partial<Record<IdDefense, number>>;
   butin: Res;
+  /** Part du butin envoyée par les siphonneurs sur la planète de départ (comprise dans `butin`). */
+  siphonne?: Res;
   debris: Res;
   magie?: JournalMagie;
   /** Présent dès qu'un des deux camps a des hackers. */
@@ -408,6 +463,11 @@ export interface MessageCombat {
   dome?: number;
   /** Reliques passées à l'attaquant (il a gagné sur une planète qui en portait). */
   reliques?: IdRessource[];
+  /**
+   * Assaut d'une coalition : les joueurs du camp attaquant. `unitesAttaquant` additionne leurs flottes ; pour un
+   * attaquant, `butin`, `reliques` et les crédits du `piratage` sont sa part ; pour le défenseur, le total.
+   */
+  allies?: AllieCombat[];
   /** Combat entre deux flottes, au point d'arrivée de la flotte interceptée (`planete` : son nom, ou vide). */
   interception?: true;
   /** Combat contre la garnison d'une planète occupée (le défenseur est l'occupant) ; `sortie` : mené par les unités sur place. */
@@ -415,11 +475,23 @@ export interface MessageCombat {
   sortie?: true;
 }
 
+/** Un joueur d'un assaut groupé : valeur engagée, valeur perdue, valeur du butin emporté, reliques reçues. */
+export interface AllieCombat {
+  nom: string;
+  engage: number;
+  pertes: number;
+  butin: number;
+  reliques?: IdRessource[];
+}
+
 /** Duel de hackers d'une attaque : crédits virés de la cible vers la planète de départ. */
 export interface Piratage {
   hackersAttaquant: number;
   hackersDefenseur: number;
   credits: number;
+  /** Forces comparées (hackers bonifiés par la Cryptographie), quand elles diffèrent des nombres. */
+  forceAttaquant?: number;
+  forceDefenseur?: number;
 }
 
 export interface MessageEspionnage {
@@ -463,7 +535,24 @@ export interface MessageFrappe {
   missilesDetruits?: Missiles;
 }
 
-export type ContenuMessage = MessageCombat | MessageEspionnage | MessageEspionnageSubi | MessageInfo | MessageFrappe;
+/**
+ * Une flotte a déposé sa cargaison sur une planète : au retour d'une mission (`retour`, sur sa planète de
+ * départ), à l'arrivée d'un transport ou d'un stationnement. Envoyé au propriétaire de la flotte ; pour un
+ * transport chez un autre joueur, celui-ci en reçoit un aussi, avec le nom de l'expéditeur.
+ */
+export interface MessageDepot {
+  type: 'depot';
+  motif: 'retour' | 'transport' | 'stationnement';
+  /** Mission de la flotte (au retour : celle dont elle rentre). */
+  mission: Mission;
+  coord: Coord;
+  planete: string;
+  ressources: Res;
+  /** Transport reçu d'un autre joueur. */
+  expediteur?: string;
+}
+
+export type ContenuMessage = MessageCombat | MessageEspionnage | MessageEspionnageSubi | MessageInfo | MessageFrappe | MessageDepot;
 export type Message = ContenuMessage & { id: number; t: number; lu: boolean };
 
 /** Bilan militaire cumulé (valeurs pondérées par VALEUR). */
@@ -590,6 +679,9 @@ export interface Stats {
   /** Sorts de combat : dégâts des mages offensifs (après dômes et égide adverse), dégâts arrêtés par l'égide. */
   degatsMagiques: number;
   absorbeEgide: number;
+  /** Butin envoyé par les siphonneurs (valeur, comprise dans `pillage`) ; tirs et sorts pris par les leurres des illusionnistes. */
+  butinSiphonne: number;
+  leurresTouches: number;
   /** Bourse, par ressource : quantités échangées, crédits payés, commissions retirées de la circulation. */
   echanges: Record<IdEchangeable, { quantite: number; credits: number }>;
   commissions: number;
@@ -638,6 +730,22 @@ export interface Stats {
   sondesRivaux: number;
   objectifs: number;
   objectifsAttaques: number;
+  /**
+   * Coalitions : appels ouverts, flottes promises (première promesse de chaque membre), assauts lancés,
+   * flottes parties en assaut et celles rappelées avant le rendez-vous, assauts livrés et gagnés, valeur
+   * engagée et perdue par les attaquants, valeur perdue par les défenseurs, appels fermés sans victoire.
+   */
+  appels: number;
+  promesses: number;
+  assautsLances: number;
+  flottesEnAssaut: number;
+  flottesRetirees: number;
+  assauts: number;
+  assautsGagnes: number;
+  valeurEnAssaut: number;
+  pertesEnAssaut: number;
+  pertesSousAssaut: number;
+  appelsFermes: number;
 }
 
 export interface Monde {
@@ -665,6 +773,11 @@ export interface Monde {
   bourse: Bourse;
   /** Planète qui porte la relique de chaque ressource (null : pas encore apparue). */
   reliques: Record<IdRessource, number | null>;
+  /** Date à laquelle chaque relique est arrivée sur la planète qui la porte (son détenteur la garde depuis). */
+  reliquesDepuis: Record<IdRessource, number>;
+  /** Coalitions ouvertes, ou fermées depuis peu (voir coalition.ts) : une au plus par planète. */
+  coalitions: Coalition[];
+  prochainIdCoalition: number;
   stats: Stats;
 }
 

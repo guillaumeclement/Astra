@@ -32,6 +32,24 @@
  *     compris. Ils ignorent les boucliers ; les dômes du défenseur et l'égide
  *     adverse les arrêtent.
  *
+ * Illusion (après les sorts d'avant combat) : chaque illusionniste crée ses
+ * leurres. Ils comptent comme des unités dans la répartition des tirs et des
+ * déflagrations, et disparaissent au premier reçu. Ils ne tirent pas, aucun
+ * sort ne les vise, et ils ne comptent pas pour tenir le terrain. Les défenses
+ * ne s'y trompent pas : leurs tirs ne visent que de vraies unités (percer une
+ * défense doit coûter plus que sa valeur).
+ *
+ * Aura des maîtres (4 décembre 2026) : au début du combat, les maîtres magiciens de chaque camp amplifient
+ * tous ses sorts, ceux d'avant combat comme ceux des rounds, selon sa Maîtrise des arcanes et le nombre de
+ * maîtres par lanceur de sorts (voir `aura` et MAGIE dans contenu.ts). Le facteur vaut pour tout le combat,
+ * même si les maîtres tombent.
+ *
+ * À bord (4 décembre 2026) : les siphonneurs d'une flotte restent dans les soutes. Ni tir ni sort ne les vise,
+ * ils ne tiennent pas le terrain, et il en reste à la fin la part des soutes que leur flotte a gardée (sans
+ * soute au départ : la part de ses autres unités). L'attaquant est toujours une flotte ; le défenseur ne l'est
+ * que dans une interception (`enVol` de `groupesCombat`). En position sur une planète, ils sont visés comme
+ * les autres.
+ *
  * Rounds : les tirs d'un groupe sont répartis sur les groupes adverses au
  * prorata de leur effectif (l'espérance d'un ciblage aléatoire), avec le tir
  * rapide. Les boucliers absorbent jusqu'à `bouclier` par unité touchée et par
@@ -47,6 +65,8 @@ import type { Camp, Defenses, JournalMagie, Joueur, Vaisseaux } from './types.ts
 /** Niveaux des recherches mystiques d'un camp qui comptent pendant la phase de magie. */
 export interface NiveauxMagie {
   arcanes: number;
+  /** Aura des maîtres du camp, multiplicateur de ses sorts : posée par `combattre` au début du combat. */
+  aura?: number;
 }
 
 export function niveauxMagie(j: Joueur): NiveauxMagie {
@@ -63,6 +83,10 @@ export interface GroupeCombat {
   tirRapide?: Partial<Record<IdUnite, number>>;
   sort?: Sort;
   immuniseMagie?: boolean;
+  /** Soute de l'unité : elle porte les siphonneurs restés à bord. */
+  soute?: number;
+  /** Resté à bord (siphonneur d'une flotte) : hors du combat, perdu avec les soutes de son camp. */
+  aBord?: boolean;
   /** Déflagration : dégâts magiques par mage et par round, technologies comprises. */
   degatsMagiques?: number;
   /** Déflagration : contre un vaisseau plus gros que `coqueReference`, dégâts × √(coque / référence), au plus × `rongeMax`. */
@@ -72,6 +96,10 @@ export interface GroupeCombat {
   egide?: number;
   /** Invocation : gain d'attaque par décade d'invocateurs, Maîtrise des arcanes comprise. */
   invocation?: number;
+  /** Illusion : leurres créés par illusionniste, Maîtrise des arcanes comprise. */
+  leurres?: number;
+  /** Maître magicien : son aura amplifie les sorts de son camp. */
+  aura?: true;
 }
 
 export interface GroupeApresCombat extends GroupeCombat {
@@ -94,6 +122,8 @@ export interface ResultatCombat {
 
 interface EtatGroupe extends GroupeApresCombat {
   degats: number;
+  /** Les leurres d'un camp : un groupe à part, retiré du résultat. `degats` y compte les tirs reçus. */
+  leurre?: true;
 }
 
 /** Effectif d'un groupe à une étape du combat. */
@@ -107,17 +137,27 @@ export interface EffectifCombat {
 
 /** Une étape du déroulé d'un combat (simulateur) : les effectifs des deux camps juste après. */
 export interface EtapeCombat {
-  etape: 'initial' | 'envoutements' | 'kamikazes' | 'round' | 'martyrs' | 'final';
+  etape: 'initial' | 'envoutements' | 'kamikazes' | 'leurres' | 'round' | 'martyrs' | 'final';
   round?: number;
   attaquant: EffectifCombat[];
   defenseur: EffectifCombat[];
   /** Dégâts arrêtés par les dômes du défenseur pendant ce round. */
   dome?: number;
+  /** Leurres qui restent à chaque camp (absent sans illusionniste). */
+  leurres?: Record<Camp, number>;
 }
 
 function photo(etape: EtapeCombat['etape'], A: readonly EtatGroupe[], D: readonly EtatGroupe[], extra: Partial<EtapeCombat> = {}): EtapeCombat {
-  const effectifs = (gs: readonly EtatGroupe[]): EffectifCombat[] => gs.map((g) => ({ unite: g.unite, nb: g.nb, estDefense: g.estDefense, converti: g.converti }));
-  return { etape, attaquant: effectifs(A), defenseur: effectifs(D), ...extra };
+  const effectifs = (gs: readonly EtatGroupe[]): EffectifCombat[] =>
+    gs.filter((g) => !g.leurre).map((g) => ({ unite: g.unite, nb: g.nb, estDefense: g.estDefense, converti: g.converti }));
+  const leurres = { attaquant: leurresRestants(A), defenseur: leurresRestants(D) };
+  return { etape, attaquant: effectifs(A), defenseur: effectifs(D), ...(leurres.attaquant + leurres.defenseur > 0 ? { leurres } : {}), ...extra };
+}
+
+function leurresRestants(gs: readonly EtatGroupe[]): number {
+  let n = 0;
+  for (const g of gs) if (g.leurre) n += g.nb;
+  return n;
 }
 
 /**
@@ -128,9 +168,10 @@ function photo(etape: EtapeCombat['etape'], A: readonly EtatGroupe[], D: readonl
  * l'Entraînement mystique comme pour toute unité au sol (les munitions n'y
  * font rien). Égide : la Maîtrise des arcanes, comme les Boucliers pour le
  * bouclier. L'invocateur attaque comme un fantassin, Armement compris, et la
- * Maîtrise des arcanes grossit son bonus de nombre.
+ * Maîtrise des arcanes grossit son bonus de nombre. Garde arcanique : elle
+ * grossit aussi le bouclier du maître magicien (`MAGIE.gardeParNiveau`).
  */
-export function groupesCombat(j: Joueur, vaisseaux: Vaisseaux, defenses: Defenses = {}, bonusAttaque = 0): GroupeCombat[] {
+export function groupesCombat(j: Joueur, vaisseaux: Vaisseaux, defenses: Defenses = {}, bonusAttaque = 0, enVol = false): GroupeCombat[] {
   const b = REGLES.bonusParNiveauTech;
   const r = j.recherches;
   const kB = 1 + b * r.bouclier;
@@ -155,6 +196,14 @@ export function groupesCombat(j: Joueur, vaisseaux: Vaisseaux, defenses: Defense
     if (d.rongeMax) g.rongeMax = d.rongeMax;
     if (d.egide) g.egide = d.egide * kArcanes;
     if (d.invocation) g.invocation = d.invocation * kArcanes;
+    if (d.leurres) g.leurres = d.leurres * kArcanes;
+    if (d.aura) {
+      g.aura = true;
+      g.bouclier *= 1 + MAGIE.gardeParNiveau * r.arcanes;
+    }
+    const soute = estDefense ? 0 : VAISSEAUX[id as keyof typeof VAISSEAUX].cargo;
+    if (soute > 0) g.soute = soute;
+    if (enVol && d.sort === 'siphon') g.aBord = true;
     out.push(g);
   };
   for (const [id, nb] of entrees(vaisseaux)) ajouter(id, nb, false);
@@ -168,6 +217,8 @@ export function groupesCombat(j: Joueur, vaisseaux: Vaisseaux, defenses: Defense
  * Sorts de combat : la déflagration compte comme de l'attaque, l'invocation
  * au nombre d'invocateurs engagés, et l'égide pour la moitié de ce qu'elle
  * peut arrêter en tous les rounds (elle ne protège que les unités touchées).
+ * Les leurres n'y comptent pas : ce qu'ils arrêtent dépend de la taille des
+ * tirs adverses, que seule une simulation connaît.
  */
 export function puissance(j: Joueur, vaisseaux: Vaisseaux, defenses: Defenses = {}, dome = 0): number {
   const groupes = groupesCombat(j, vaisseaux, defenses);
@@ -222,12 +273,25 @@ export function combattre(
   dome = 0,
   deroule?: EtapeCombat[],
 ): ResultatCombat {
-  const A: EtatGroupe[] = attaquant.map(preparer);
+  // L'attaquant est une flotte : ses siphonneurs restent à bord.
+  const A: EtatGroupe[] = attaquant.map((g) => preparer(g.sort === 'siphon' ? { ...g, aBord: true } : g));
   const D: EtatGroupe[] = defenseur.map(preparer);
-  const nA = niveaux.attaquant ?? SANS_MAGIE;
-  const nD = niveaux.defenseur ?? SANS_MAGIE;
+  // Aura des maîtres : fixée ici, sur les effectifs engagés, pour tous les sorts du combat.
+  const auraA = aura(A, niveaux.attaquant ?? SANS_MAGIE);
+  const auraD = aura(D, niveaux.defenseur ?? SANS_MAGIE);
+  const nA: NiveauxMagie = { ...(niveaux.attaquant ?? SANS_MAGIE), aura: auraA };
+  const nD: NiveauxMagie = { ...(niveaux.defenseur ?? SANS_MAGIE), aura: auraD };
+  amplifier(A, auraA);
+  amplifier(D, auraD);
   deroule?.push(photo('initial', A, D));
   const magie = phaseMagique(A, D, rng, nA, nD, deroule);
+  if (auraA > 1 || auraD > 1) magie.aura = { attaquant: auraA - 1, defenseur: auraD - 1 };
+  // Illusion : les leurres de chaque camp, créés par les illusionnistes encore là (aucun sort ne les vise).
+  const leurres = { attaquant: creerLeurres(A), defenseur: creerLeurres(D) };
+  if (leurres.attaquant + leurres.defenseur > 0) {
+    magie.leurres = leurres;
+    deroule?.push(photo('leurres', A, D));
+  }
   const martyrs = compter(A, 'martyre') + compter(D, 'martyre') > 0;
   if (martyrs && !rng) throw new Error('Un combat avec des techno-prêtres nécessite un générateur aléatoire.');
 
@@ -239,7 +303,7 @@ export function combattre(
 
   let n = 0;
   let absorbeDome = 0;
-  while (n < rounds && effectif(A) > 0 && effectif(D) > 0) {
+  while (n < rounds && vivants(A) > 0 && vivants(D) > 0) {
     // Tirs simultanés : les deux camps tirent avec leurs effectifs de début de round.
     const egideA = egides ? capaciteEgide(A) : 0;
     const egideD = egides ? capaciteEgide(D) : 0;
@@ -276,11 +340,43 @@ export function combattre(
       if (tombesA + tombesD > 0) deroule?.push(photo('martyrs', A, D, { round: n }));
     }
   }
+  const a = vivants(A);
+  const d = vivants(D);
+  rapatrier(A, d);
+  rapatrier(D, a);
   deroule?.push(photo('final', A, D));
-  const a = effectif(A);
-  const d = effectif(D);
   const vainqueur = a > 0 && d === 0 ? 'attaquant' : a === 0 && d > 0 ? 'defenseur' : 'nul';
-  return { vainqueur, rounds: n, attaquant: A, defenseur: D, magie, absorbeDome };
+  if (magie.leurres) magie.leurresTouches = { attaquant: leurres.attaquant - leurresRestants(A), defenseur: leurres.defenseur - leurresRestants(D) };
+  // Les leurres ne sont pas des unités : le résultat ne rend que les groupes réels, dans leur ordre.
+  return { vainqueur, rounds: n, attaquant: A.filter((g) => !g.leurre), defenseur: D.filter((g) => !g.leurre), magie, absorbeDome };
+}
+
+/**
+ * Aura des maîtres d'un camp : multiplicateur de ses sorts. `MAGIE.auraParNiveau` par niveau de Maîtrise des
+ * arcanes avec un maître pour `MAGIE.lanceursParMaitre` lanceurs de sorts, la part correspondante avec moins.
+ * Les siphonneurs restés à bord ne comptent pas parmi les lanceurs.
+ */
+function aura(gs: readonly EtatGroupe[], niv: NiveauxMagie): number {
+  let maitres = 0;
+  let lanceurs = 0;
+  for (const g of gs) {
+    if (g.aBord) continue;
+    if (g.aura) maitres += g.nb;
+    else if (g.sort) lanceurs += g.nb;
+  }
+  if (maitres === 0 || lanceurs === 0) return 1;
+  return 1 + MAGIE.auraParNiveau * niv.arcanes * Math.min(1, (maitres * MAGIE.lanceursParMaitre) / lanceurs);
+}
+
+/** Applique l'aura d'un camp à ses sorts de combat (ceux d'avant combat la reçoivent dans `effets`). */
+function amplifier(gs: EtatGroupe[], k: number): void {
+  if (k === 1) return;
+  for (const g of gs) {
+    if (g.degatsMagiques) g.degatsMagiques *= k;
+    if (g.egide) g.egide *= k;
+    if (g.invocation) g.invocation *= k;
+    if (g.leurres) g.leurres *= k;
+  }
 }
 
 /**
@@ -317,13 +413,55 @@ function capaciteEgide(gs: readonly EtatGroupe[]): number {
   return capacite;
 }
 
-type Tireur = Pick<GroupeCombat, 'nb' | 'attaque' | 'tirRapide'>;
+/**
+ * Ajoute au camp le groupe de ses leurres : autant que ses illusionnistes en créent. Ni attaque ni
+ * bouclier ; chacun disparaît au premier tir ou sort reçu (voir `encaisser`). Renvoie leur nombre.
+ */
+function creerLeurres(gs: EtatGroupe[]): number {
+  let n = 0;
+  for (const g of gs) if (g.leurres) n += g.nb * g.leurres;
+  n = Math.floor(n);
+  if (n <= 0) return 0;
+  gs.push({ unite: 'illusionniste', estDefense: false, nb: n, attaque: 0, bouclier: 0, coque: 1, immuniseMagie: true, initial: n, perduesParMagie: 0, converti: false, degats: 0, leurre: true });
+  return n;
+}
+
+/** Unités réelles d'un camp : ni ses leurres ni ses siphonneurs restés à bord ne tiennent le terrain. */
+function vivants(groupes: readonly EtatGroupe[]): number {
+  let n = 0;
+  for (const g of groupes) if (!g.leurre && !g.aBord) n += g.nb;
+  return n;
+}
+
+/**
+ * Les siphonneurs restés à bord partagent le sort des soutes de leur camp : il en reste la part de la capacité
+ * de soute encore en vie. Un camp sans soute au départ les perd comme ses autres unités ; seuls, ils sont
+ * perdus dès qu'il reste un adversaire (`adversaires`).
+ */
+function rapatrier(gs: EtatGroupe[], adversaires: number): void {
+  if (!gs.some((g) => g.aBord && g.nb > 0)) return;
+  let soutesAvant = 0;
+  let soutesApres = 0;
+  let tetesAvant = 0;
+  let tetesApres = 0;
+  for (const g of gs) {
+    if (g.aBord || g.leurre) continue;
+    soutesAvant += g.initial * (g.soute ?? 0);
+    soutesApres += g.nb * (g.soute ?? 0);
+    tetesAvant += g.initial;
+    tetesApres += g.nb;
+  }
+  const part = soutesAvant > 0 ? soutesApres / soutesAvant : tetesAvant > 0 ? tetesApres / tetesAvant : adversaires > 0 ? 0 : 1;
+  for (const g of gs) if (g.aBord) g.nb = Math.round(g.nb * Math.min(1, part));
+}
+
+type Tireur = Pick<GroupeCombat, 'nb' | 'attaque' | 'tirRapide'> & { estDefense?: boolean };
 
 /** Les tireurs d'un camp, l'attaque des invocateurs multipliée selon leur nombre en début de round. */
 function avecInvocation(gs: readonly EtatGroupe[]): readonly Tireur[] {
   const decades = decadesInvocateurs(gs);
   if (decades === 0) return gs;
-  return gs.map((g) => (g.invocation ? { nb: g.nb, attaque: g.attaque * (1 + g.invocation * decades), tirRapide: g.tirRapide } : g));
+  return gs.map((g) => (g.invocation ? { nb: g.nb, attaque: g.attaque * (1 + g.invocation * decades), tirRapide: g.tirRapide, estDefense: g.estDefense } : g));
 }
 
 /**
@@ -352,7 +490,7 @@ function deflagration(lanceurs: readonly EtatGroupe[], cibles: readonly EtatGrou
     sorts += g.nb;
     for (let i = 0; i < cibles.length; i++) {
       const c = cibles[i];
-      if (c.nb === 0) continue;
+      if (c.nb === 0 || c.aBord) continue;
       // Les sorts tombent au prorata du nombre de cibles ; plus la cible est grosse, plus le sort la ronge.
       const recus = (g.nb * c.nb) / total;
       tirs[i] += recus;
@@ -397,9 +535,9 @@ function compter(gs: readonly EtatGroupe[], sort: Sort): number {
 /** Ni les unités magiques ni les unités immunisées (léviathan) ne sont visées par les kamikazes et les techno-prêtres. */
 const vulnerable = (g: EtatGroupe): boolean => !g.sort && !g.immuniseMagie;
 
-/** Nombre d'effets d'un sort lancé par `n` unités, Maîtrise des arcanes comprise. */
+/** Nombre d'effets d'un sort lancé par `n` unités, Maîtrise des arcanes et aura des maîtres comprises. */
 function effets(n: number, niv: NiveauxMagie, rng: Rng): number {
-  return arrondiAleatoire(n * (1 + MAGIE.puissance * niv.arcanes), rng);
+  return arrondiAleatoire(n * (1 + MAGIE.puissance * niv.arcanes) * (niv.aura ?? 1), rng);
 }
 
 /** Les techno-prêtres tombés pendant le round emportent chacun une unité adverse, dans les deux camps à la fois. */
@@ -470,7 +608,7 @@ function phaseMagique(A: EtatGroupe[], D: EtatGroupe[], rng: Rng | undefined, nA
  * Renvoie le nombre de sacrifiés.
  */
 function sacrifier(cibles: EtatGroupe[], actifs: number, lanceur: NiveauxMagie, par: Camp, rng: Rng, journal: JournalMagie): number {
-  const parMage = 1 + MAGIE.puissance * lanceur.arcanes;
+  const parMage = (1 + MAGIE.puissance * lanceur.arcanes) * (lanceur.aura ?? 1);
   let sacrifies = 0;
   while (sacrifies < actifs) {
     let restantes = 0;
@@ -539,9 +677,10 @@ function detruire(cibles: EtatGroupe[], tires: number[], par: Camp, journal: Jou
 
 // ── Rounds ──────────────────────────────────────────────────────────────────
 
+/** Unités d'un camp que des tirs peuvent viser, leurres compris : pas ses siphonneurs restés à bord. */
 function effectif(groupes: readonly GroupeCombat[]): number {
   let n = 0;
-  for (const g of groupes) n += g.nb;
+  for (const g of groupes) if (!g.aBord) n += g.nb;
   return n;
 }
 
@@ -554,19 +693,24 @@ interface Salve {
 function tirsSur(tireurs: readonly Tireur[], cibles: readonly EtatGroupe[]): Salve {
   const degats = new Array<number>(cibles.length).fill(0);
   const tirsRecus = new Array<number>(cibles.length).fill(0);
-  const total = effectif(cibles);
-  if (total === 0) return { degats, tirs: tirsRecus };
+  const tout = effectif(cibles);
+  if (tout === 0) return { degats, tirs: tirsRecus };
+  const reelles = vivants(cibles);
   for (const t of tireurs) {
     if (t.nb === 0 || t.attaque <= 0) continue;
+    // Les défenses ne visent pas les leurres.
+    const sansLeurres = t.estDefense === true;
+    const total = sansLeurres ? reelles : tout;
+    if (total === 0) continue;
     // Tir rapide : chaque tir sur une cible de type i (part p_i des unités
     // adverses) est suivi d'un autre avec la probabilité 1 - 1/r_i. Nombre
-    // moyen de tirs par unité et par round : 1 / Σ p_i / r_i.
+    // moyen de tirs par unité et par round : 1 / Σ p_i / r_i. Les leurres n'en attirent aucun.
     let inverse = 0;
-    for (const c of cibles) if (c.nb > 0) inverse += c.nb / total / (t.tirRapide?.[c.unite] ?? 1);
+    for (const c of cibles) if (c.nb > 0 && !c.aBord && !(sansLeurres && c.leurre)) inverse += c.nb / total / (c.leurre ? 1 : (t.tirRapide?.[c.unite] ?? 1));
     const tirs = t.nb / inverse;
     for (let i = 0; i < cibles.length; i++) {
       const c = cibles[i];
-      if (c.nb === 0) continue;
+      if (c.nb === 0 || c.aBord || (sansLeurres && c.leurre)) continue;
       // Un tir inférieur à 1 % du bouclier ricoche sans effet.
       if (t.attaque < c.bouclier * 0.01) continue;
       const recus = (tirs * c.nb) / total;
@@ -583,6 +727,7 @@ function tirsSur(tireurs: readonly Tireur[], cibles: readonly EtatGroupe[]): Sal
  * tir — sinon une nuée de petits boucliers absorberait tout. Les sorts de
  * déflagration (`sorts`) passent les boucliers : seuls les dômes et l'égide les
  * arrêtent, avant (voir `absorber`). Renvoie les dégâts magiques reçus.
+ * Un leurre disparaît à chaque tir ou sort reçu, quelle que soit sa taille.
  */
 function encaisser(cibles: EtatGroupe[], salve: Salve, sorts: Salve | null = null): number {
   let magiques = 0;
@@ -591,6 +736,13 @@ function encaisser(cibles: EtatGroupe[], salve: Salve, sorts: Salve | null = nul
     if (c.nb === 0) continue;
     const bruts = salve.degats[i];
     const brutsSorts = sorts ? sorts.degats[i] : 0;
+    if (c.leurre) {
+      c.degats += salve.tirs[i] + (sorts ? sorts.tirs[i] : 0);
+      const dissipes = Math.min(c.nb, Math.floor(c.degats + 1e-9));
+      c.nb -= dissipes;
+      c.degats = c.nb === 0 ? 0 : c.degats - dissipes;
+      continue;
+    }
     if (bruts === 0 && brutsSorts === 0) continue;
     if (bruts > 0) c.degats += bruts - Math.min(bruts, Math.min(c.nb, salve.tirs[i]) * c.bouclier);
     magiques += brutsSorts;

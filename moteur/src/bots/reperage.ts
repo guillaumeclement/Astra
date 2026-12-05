@@ -219,16 +219,22 @@ export function espionner(ctx: Ctx, reperage = true): number | null {
   return derniereArrivee;
 }
 
-/** Planètes qui portent une relique qu'il n'a pas, à portée de sa base des raids (leur position est publique). */
+/** Les voit-il dans toutes les galaxies ? Le chasseur toujours, les autres avec `reliquesPartout`. */
+export function reliquesPartout(ctx: Ctx): boolean {
+  return ctx.profil.reliques?.toutesGalaxies === true || actif(ctx.m, ctx.j, 'reliquesPartout');
+}
+
+/** Planètes qui portent une relique qu'il n'a pas, à sa portée (leur position est publique) : voir `reliquesPartout`. */
 export function reliquesEnVue(ctx: Ctx): Planete[] {
   const { m, j } = ctx;
   const { g, s } = ctx.origineRaids.coord;
+  const partout = reliquesPartout(ctx);
   const vues = new Set<Planete>();
   for (const r of RESSOURCES) {
     const id = m.reliques[r];
     if (id === null) continue;
     const p = m.planetes[id];
-    const aPortee = ctx.profil.reliques?.toutesGalaxies || (p.coord.g === g && Math.abs(p.coord.s - s) <= IA.rayonRelique);
+    const aPortee = partout || (p.coord.g === g && Math.abs(p.coord.s - s) <= IA.rayonRelique);
     if (!p.detruite && p.proprietaire !== j.id && aPortee) vues.add(p);
   }
   return [...vues];
@@ -258,7 +264,7 @@ export function valeurReliques(ctx: Ctx, cible: Planete): number {
 }
 
 /**
- * Sonde la plus proche des planètes à relique à sa portée (IA.rayonRelique) : tous les bots les
+ * Sonde la plus proche des planètes à relique à sa portée (voir `reliquesEnVue`) : tous les bots les
  * convoitent, quel que soit leur profil. Pas celles dont le détenteur le surclasse au classement
  * militaire (IA.ecartMilitaireRelique). Une par réveil, et pas tant que son dernier rapport sert
  * encore pour un raid, ni, s'il la montrait hors de portée de sa flotte, avant IA.reliqueHorsDePortee.
@@ -273,8 +279,9 @@ export function viserReliques(ctx: Ctx): void {
   const force = puissance(j, forceDeRaid(base.vaisseaux, ctx.profil.arcanes !== undefined));
   const mesPoints = pointsMilitaires(m, j);
   const chasse = ctx.profil.reliques;
-  // La plus proche : en systèmes dans sa galaxie ; pour le chasseur, qui va partout, en distance de vol.
-  const eloignement = (p: Planete): number => (chasse ? distance(base.coord, p.coord) : Math.abs(p.coord.s - base.coord.s));
+  // La plus proche : en systèmes dans sa galaxie ; pour qui va partout, en distance de vol.
+  const partout = reliquesPartout(ctx);
+  const eloignement = (p: Planete): number => (partout ? distance(base.coord, p.coord) : Math.abs(p.coord.s - base.coord.s));
   let choix: Planete | null = null;
   for (const cible of cibles) {
     if (ctx.sondees.has(cible.id)) continue;

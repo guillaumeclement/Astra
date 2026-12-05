@@ -10,6 +10,11 @@ import { dirname } from 'node:path';
 import {
   abandonnerPlanete,
   abriter,
+  appeler,
+  lancerAssaut,
+  promettre,
+  rejoindreAssaut,
+  retirerPromesse,
   annulerOrdre,
   avancerJusqua,
   classement,
@@ -66,6 +71,8 @@ export class Partie {
   readonly joueurId: number;
   /** Avance rapide en cours : part du temps déjà rattrapée (0 à 1), sinon null. */
   avance: number | null = null;
+  /** Pause : heure réelle (ms) à laquelle l'horloge du jeu s'est arrêtée, sinon null. */
+  private pauseDepuis: number | null;
   private origine: number;
   version = 1;
   private readonly fichier: string;
@@ -76,9 +83,10 @@ export class Partie {
   private dernierMessage = 0;
   private readonly cacheClassement = new Map<TypeClassement, { t: number; lignes: LigneClassement[]; rangs: Map<number, number> }>();
 
-  private constructor(monde: Monde, origineMs: number, fichier: string) {
+  private constructor(monde: Monde, origineMs: number, fichier: string, pauseMs: number | null = null) {
     this.monde = monde;
     this.origine = origineMs;
+    this.pauseDepuis = pauseMs;
     this.fichier = fichier;
     const joueur = monde.joueurs.find((j) => !j.estBot);
     if (!joueur) throw new Error('Aucun joueur humain dans cette partie.');
@@ -101,7 +109,8 @@ export class Partie {
       if (o.vitesses) reglerVitesses(partie.monde, o.vitesses);
       const vitesses = `économie ×${config.vitesseEco}, flottes ×${config.vitesseFlotte}`;
       console.log(vitesses === avant ? `Vitesses : ${vitesses}.` : `Vitesses changées : ${avant} → ${vitesses}.`);
-      return new Partie(partie.monde, partie.origineMs, o.fichier);
+      if (partie.pauseMs !== undefined) console.log('Partie en pause.');
+      return new Partie(partie.monde, partie.origineMs, o.fichier, partie.pauseMs ?? null);
     }
     if (existsSync(o.fichier)) {
       // Une nouvelle partie n'écrase jamais l'ancienne : elle est mise de côté.
@@ -124,17 +133,55 @@ export class Partie {
     setInterval(() => this.sauver(), 60_000);
   }
 
-  /** Heure réelle (ms) de la date de jeu 0 : `origineMs + t × 1000` donne l'heure réelle de la date t. */
+  /**
+   * Heure réelle (ms) de la date de jeu 0 : `origineMs + t × 1000` donne l'heure réelle de la date t.
+   * En pause, celle qu'elle aurait si le jeu reprenait maintenant.
+   */
   get origineMs(): number {
-    return this.origine;
+    return this.origine + (this.pauseDepuis !== null ? Date.now() - this.pauseDepuis : 0);
   }
 
-  /** Amène le monde à l'heure réelle et prévient les abonnés si le joueur est concerné. */
+  get enPause(): boolean {
+    return this.pauseDepuis !== null;
+  }
+
+  /** Heure réelle qui compte pour le jeu : figée pendant une pause. */
+  private maintenant(): number {
+    return this.pauseDepuis ?? Date.now();
+  }
+
+  /**
+   * Pause : l'horloge du jeu s'arrête (rien ne se produit, ni chez le joueur ni chez les bots), les ordres
+   * restent possibles et s'exécutent à la date figée ; une avance rapide fait vivre le monde d'autant, toujours
+   * en pause. À la reprise, l'origine avance de la durée de la pause, et l'heure de départ de l'univers aussi :
+   * les nuits des bots restent calées sur l'heure réelle. La pause est enregistrée : elle tient après un arrêt
+   * du serveur.
+   */
+  mettreEnPause(actif: boolean): ReponseCommande {
+    if (this.avance !== null) return { ok: false, raison: 'avance rapide en cours' };
+    if (actif === this.enPause) return { ok: true };
+    if (this.pauseDepuis === null) {
+      this.pauseDepuis = Date.now();
+      this.avancer();
+    } else {
+      const duree = Date.now() - this.pauseDepuis;
+      this.origine += duree;
+      const config = this.monde.config;
+      if (config.heureDepart !== undefined) config.heureDepart = (((config.heureDepart + duree / (HEURE * 1000)) % 24) + 24) % 24;
+      this.pauseDepuis = null;
+      this.avancer();
+    }
+    this.sauver();
+    this.signaler();
+    return { ok: true };
+  }
+
+  /** Amène le monde à l'heure réelle (en pause, à celle de la pause) et prévient les abonnés si le joueur est concerné. */
   avancer(): void {
     // Pendant une avance rapide, c'est elle qui fait avancer le monde, par tranches.
     if (this.avance !== null) return;
     let concerne = false;
-    avancerJusqua(this.monde, dateDeJeu(this.origine), (ev) => {
+    avancerJusqua(this.monde, dateDeJeu(this.origine, this.maintenant()), (ev) => {
       if (!concerne && this.concerne(ev)) concerne = true;
     });
     // Un nouveau message (ordre exécuté en bourse, espionnage subi…) concerne toujours le joueur.
@@ -175,7 +222,7 @@ export class Partie {
     this.signaler();
     let dernierSignal = performance.now();
     try {
-      await rattraper(this.monde, dateDeJeu(this.origine), {
+      await rattraper(this.monde, dateDeJeu(this.origine, this.maintenant()), {
         tranche: HEURE,
         progression: (fait, aFaire) => {
           this.avance = fait / aFaire;
@@ -230,7 +277,7 @@ export class Partie {
 
   sauver(): void {
     const debut = performance.now();
-    const texte = serialiser(this.monde, this.origine);
+    const texte = serialiser(this.monde, this.origine, Date.now(), this.pauseDepuis ?? undefined);
     mkdirSync(dirname(this.fichier), { recursive: true });
     // Écriture atomique : un arrêt brutal ne laisse jamais un fichier à moitié écrit.
     const temporaire = `${this.fichier}.tmp`;
@@ -327,6 +374,17 @@ export class Partie {
         return entier(c.planete) ? sortir(m, j, c.planete) : invalide();
       case 'interception':
         return entier(c.planete) && entier(c.flotte) && objet(c.vaisseaux) ? intercepter(m, j, c.planete, c.flotte, c.vaisseaux) : invalide();
+      case 'appel':
+        return entier(c.cible) ? appeler(m, j, c.cible) : invalide();
+      case 'promesse':
+        return entier(c.coalition) && entier(c.planete) && objet(c.vaisseaux) ? promettre(m, j, c.coalition, c.planete, c.vaisseaux) : invalide();
+      case 'retraitPromesse':
+        return entier(c.coalition) ? retirerPromesse(m, j, c.coalition) : invalide();
+      case 'assaut':
+        if (!entier(c.coalition) || !entier(c.planete) || !objet(c.vaisseaux) || (c.delai !== undefined && typeof c.delai !== 'number')) return invalide();
+        return c.delai !== undefined ?
+            lancerAssaut(m, j, c.coalition, c.planete, c.vaisseaux, c.delai, c.munitions === true)
+          : rejoindreAssaut(m, j, c.coalition, c.planete, c.vaisseaux, c.munitions === true);
       case 'portail':
         if (!entier(c.planete) || !entier(c.destination) || !objet(c.unites) || !objet(c.ressources)) return invalide();
         return sauterPortail(m, j, c.planete, c.destination, c.unites, c.ressources);

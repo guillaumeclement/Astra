@@ -5,7 +5,8 @@
 import { readFileSync } from 'node:fs';
 import { AGENTS, BATIMENTS, DEFENSES, IDS_BATIMENTS, IDS_RECHERCHES, RECHERCHES, RESSOURCES, VAISSEAUX, type IdRecherche, type IdRessource } from '../moteur/src/contenu.ts';
 import { pointsApprox } from '../moteur/src/classement.ts';
-import { coutNiveau, dureeBatiment, dureeRecherche, entrees, mettreAJour, sommeCouts, valeur } from '../moteur/src/economie.ts';
+import { coutNiveau, dureeBatiment, dureeRecherche, entrees, laboratoireEffectif, mettreAJour, sommeCouts, valeur } from '../moteur/src/economie.ts';
+import { regneSur } from '../moteur/src/reliques.ts';
 import { deserialiser } from '../moteur/src/sauvegarde.ts';
 import { IDS_PROFILS } from '../moteur/src/bots/profils.ts';
 import { IA } from '../moteur/src/bots/reglages.ts';
@@ -52,7 +53,14 @@ for (const [id, rs] of porteuses) {
   const p = m.planetes[id];
   const j = m.joueurs[p.proprietaire];
   console.log(
-    `  ${rs.length} (${rs.join(', ')}) · ${j.bot?.profil ?? 'joueur'}${j.bot?.inactif ? ' inactif' : ''} n°${rang(j)}, ${k(points.get(j.id) ?? 0)} points, ${age(j).toFixed(0)} j · sur la planète : flotte ${k(valeurFlotte(p.vaisseaux))}, défenses ${k(valeur(sommeCouts(p.defenses, DEFENSES)))}`,
+    `  ${rs.length} (${rs.join(', ')}) · ${j.bot?.profil ?? 'joueur'}${j.bot?.inactif ? ' inactif' : ''} n°${rang(j)}, ${k(points.get(j.id) ?? 0)} points, ${age(j).toFixed(0)} j · gardées depuis ${(regneSur(m, p) / JOUR).toFixed(0)} j · sur la planète : flotte ${k(valeurFlotte(p.vaisseaux))}, défenses ${k(valeur(sommeCouts(p.defenses, DEFENSES)))}`,
+  );
+}
+// Coalitions : appels, assauts lancés, livrés et gagnés, ce qu'ils ont coûté aux deux camps.
+if (m.stats.appels > 0) {
+  const s = m.stats;
+  console.log(
+    `  Coalitions : ${s.appels} appels (${s.appelsFermes} fermés sans victoire), ${s.assautsLances} assauts lancés, ${s.flottesEnAssaut} flottes parties (${s.flottesRetirees} rappelées), ${s.assauts} livrés, ${s.assautsGagnes} gagnés · engagé ${k(s.valeurEnAssaut)}, pertes ${k(s.pertesEnAssaut)} (attaquants) et ${k(s.pertesSousAssaut)} (défenseurs)`,
   );
 }
 
@@ -113,7 +121,8 @@ for (const profil of IDS_PROFILS) {
     if (!j.recherche) continue;
     const pl = planetes(j);
     const n = Math.max(...pl.map((p) => p.batiments.mineMetal));
-    const labo = Math.max(...pl.map((p) => p.batiments.laboratoire));
+    // Le laboratoire qui mène la recherche, avec ceux que le Réseau de laboratoires lui ajoute.
+    const labo = laboratoireEffectif(pl, j.recherche.planete, j.recherches.reseauLaboratoires);
     const d = dureeRecherche(m, coutNiveau(RECHERCHES[j.recherche.id], j.recherche.niveau), labo);
     durees.push(d);
     // Objectifs communs à tous les profils (voir `recherchesVisees`).

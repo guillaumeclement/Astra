@@ -1,5 +1,5 @@
 /** Distances, durées de vol et consommation de carburant. */
-import { REGLES, VAISSEAUX, VOL } from './contenu.ts';
+import { REGLES, TECHNOS, VAISSEAUX, VOL } from './contenu.ts';
 import { entrees } from './economie.ts';
 import type { Coord, Joueur, Vaisseaux } from './types.ts';
 
@@ -10,10 +10,17 @@ export function distance(a: Coord, b: Coord): number {
   return VOL.memePosition;
 }
 
-/** Vitesse du vaisseau le plus lent (les troupes embarquées ne comptent pas), bonifiée par la propulsion. */
+/**
+ * Vitesse du vaisseau le plus lent (les troupes embarquées ne comptent pas), bonifiée par la propulsion.
+ * La Postcombustion accélère d'abord les vaisseaux lents (vitesse de base sous `TECHNOS.vitesseLente`).
+ */
 export function vitesseFlotte(v: Vaisseaux, j: Pick<Joueur, 'recherches'>): number {
+  const lents = 1 + TECHNOS.bonusPostcombustion * (j.recherches.postcombustion ?? 0);
   let min = Infinity;
-  for (const [id] of entrees(v)) if (!VAISSEAUX[id].terrestre) min = Math.min(min, VAISSEAUX[id].vitesse);
+  for (const [id] of entrees(v)) {
+    const d = VAISSEAUX[id];
+    if (!d.terrestre) min = Math.min(min, d.vitesse < TECHNOS.vitesseLente ? d.vitesse * lents : d.vitesse);
+  }
   return min * (1 + REGLES.bonusParNiveauTech * j.recherches.propulsion);
 }
 

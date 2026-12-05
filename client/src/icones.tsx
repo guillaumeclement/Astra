@@ -32,6 +32,8 @@ const TRACES = {
     'M10.3 3h3.4l.5 2.3 1.6.7 2-1.3 2.4 2.4-1.3 2 .7 1.6 2.3.5v3.4l-2.3.5-.7 1.6 1.3 2-2.4 2.4-2-1.3-1.6.7-.5 2.3h-3.4l-.5-2.3-1.6-.7-2 1.3-2.4-2.4 1.3-2-.7-1.6L3 13.7v-3.4l2.3-.5.7-1.6-1.3-2 2.4-2.4 2 1.3 1.6-.7zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6',
   horloge: 'M12 12m-8.5 0a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0M12 7.5V12l3 2',
   avance: 'M3.5 6.5v11l8-5.5zM12.5 6.5v11l8-5.5z',
+  pause: 'M7 5.5h3.5v13H7zM13.5 5.5H17v13h-3.5z',
+  lecture: 'M7.5 5v14l11.5-7z',
   soleil: 'M12 12m-4 0a4 4 0 1 0 8 0a4 4 0 1 0-8 0M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8',
   puce: 'M7 7h10v10H7zM10 10h4v4h-4zM9.5 3.5V7M14.5 3.5V7M9.5 17v3.5M14.5 17v3.5M3.5 9.5H7M3.5 14.5H7M17 9.5h3.5M17 14.5h3.5',
   couches: 'M12 3.5 21 8l-9 4.5L3 8zM3 12l9 4.5 9-4.5M3 16l9 4.5 9-4.5',
@@ -123,6 +125,10 @@ export const ICONE_BATIMENT: Record<IdBatiment, NomIcone> = {
   domeBouclier: 'dome',
   portail: 'portail',
   laboratoire: 'recherche',
+  terraformeur: 'globe',
+  forageMana: 'mana',
+  forageUranium: 'uranium',
+  enrichissement: 'couches',
 };
 
 export const ICONE_RECHERCHE: Record<IdRecherche, NomIcone> = {
@@ -140,6 +146,10 @@ export const ICONE_RECHERCHE: Record<IdRecherche, NomIcone> = {
   entrainementMystique: 'poing',
   fissionControlee: 'atome',
   ogives: 'missile',
+  reseauLaboratoires: 'recherche',
+  cryptographie: 'terminal',
+  postcombustion: 'flottes',
+  fortification: 'dome',
 };
 
 export const ICONE_VAISSEAU: Record<IdVaisseau, NomIcone> = {
@@ -151,6 +161,7 @@ export const ICONE_VAISSEAU: Record<IdVaisseau, NomIcone> = {
   intercepteur: 'navire',
   croiseur: 'navire',
   cuirasse: 'navire',
+  cuirasseNucleaire: 'atome',
   lancier: 'lance',
   pilonneur: 'bombe',
   leviathan: 'couronne',
@@ -169,6 +180,8 @@ export const ICONE_VAISSEAU: Record<IdVaisseau, NomIcone> = {
   mageOffensif: 'energie',
   mageDefensif: 'defense',
   invocateur: 'etoiles',
+  siphonneur: 'portail',
+  illusionniste: 'masque',
 };
 
 export const ICONE_AGENT: Record<IdAgent, NomIcone> = {
